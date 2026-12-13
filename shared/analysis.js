@@ -1,0 +1,202 @@
+const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+/**
+ * Returns a Date set to local midnight (00:00:00.000) of the Monday for the given date's week.
+ */
+export function getWeekStart(dateInput) {
+  const d = new Date(dateInput);
+  d.setHours(0, 0, 0, 0);
+  const day = d.getDay(); // 0 = Sun, 1 = Mon, ...
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  d.setDate(d.getDate() + diffToMonday);
+  return d;
+}
+
+/**
+ * Formats a Date into local YYYY-MM-DD key.
+ */
+export function toLocalDateKey(dateInput) {
+  const d = new Date(dateInput);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * Formats a Date into local YYYY-MM month key.
+ */
+export function toMonthKey(dateInput) {
+  const d = new Date(dateInput);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+export function formatWeekRange(weekStart) {
+  const start = new Date(weekStart);
+  const end = new Date(weekStart);
+  end.setDate(end.getDate() + 6);
+
+  const startStr = start.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+  const endStr = end.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+  return `${startStr} – ${endStr}`;
+}
+
+export function formatMonthLabel(monthKey) {
+  const [y, m] = monthKey.split('-').map(Number);
+  const d = new Date(y, m - 1, 1);
+  return d.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+}
+
+function createEmptyDays(weekStart) {
+  return DAY_LABELS.map((label, idx) => {
+    const dayDate = new Date(weekStart);
+    dayDate.setDate(dayDate.getDate() + idx);
+    return {
+      key: toLocalDateKey(dayDate),
+      label,
+      fullDate: dayDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }),
+      trades: 0,
+      buyInr: 0,
+      profitUsdt: 0,
+      estInrProfit: 0,
+    };
+  });
+}
+
+function createBucket(key, label) {
+  return {
+    key,
+    label,
+    trades: 0,
+    buyInr: 0,
+    profitUsdt: 0,
+    estInrProfit: 0,
+    spreadSum: 0,
+    avgSpreadPct: 0,
+  };
+}
+
+function accumulateEntry(bucket, entry) {
+  const estInr = Number(entry.profit) * Number(entry.sellRate);
+  const spreadPct =
+    Number(entry.buyRate) > 0
+      ? ((Number(entry.sellRate) - Number(entry.buyRate)) / Number(entry.buyRate)) * 100
+      : 0;
+
+  bucket.trades += 1;
+  bucket.buyInr += Number(entry.buyInr);
+  bucket.profitUsdt += Number(entry.profit);
+  bucket.estInrProfit += estInr;
+  bucket.spreadSum += spreadPct;
+  bucket.avgSpreadPct = bucket.spreadSum / bucket.trades;
+}
+
+/**
+ * Aggregates saved PnL entries into weekly and monthly summaries and daily breakdowns.
+ */
+export function buildAnalysis(entries, referenceDate = new Date()) {
+  const currentWeekStart = getWeekStart(referenceDate);
+  const prevWeekStart = new Date(currentWeekStart);
+  prevWeekStart.setDate(prevWeekStart.getDate() - 7);
+
+  const currentWeekKey = toLocalDateKey(currentWeekStart);
+  const prevWeekKey = toLocalDateKey(prevWeekStart);
+
+  const currentMonthKey = toMonthKey(referenceDate);
+  const prevMonthDate = new Date(referenceDate.getFullYear(), referenceDate.getMonth() - 1, 1);
+  const prevMonthKey = toMonthKey(prevMonthDate);
+
+  const weekMap = new Map();
+  const monthMap = new Map();
+
+  // Ensure current week always exists so the weekly analyzer renders even with 0 trades this week
+  weekMap.set(currentWeekKey, {
+    ...createBucket(currentWeekKey, formatWeekRange(currentWeekStart)),
+    weekStart: currentWeekStart,
+    days: createEmptyDays(currentWeekStart),
+  });
+
+  for (const entry of entries || []) {
+    const created = new Date(entry.createdAt);
+    if (Number.isNaN(created.getTime())) continue;
+
+    // Weekly bucket
+    const wStart = getWeekStart(created);
+    const wKey = toLocalDateKey(wStart);
+    if (!weekMap.has(wKey)) {
+      weekMap.set(wKey, {
+        ...createBucket(wKey, formatWeekRange(wStart)),
+        weekStart: wStart,
+        days: createEmptyDays(wStart),
+      });
+    }
+    const weekBucket = weekMap.get(wKey);
+    accumulateEntry(weekBucket, entry);
+
+    const dayKey = toLocalDateKey(created);
+    const dayObj = weekBucket.days.find((d) => d.key === dayKey);
+    if (dayObj) {
+      dayObj.trades += 1;
+      dayObj.buyInr += Number(entry.buyInr);
+      dayObj.profitUsdt += Number(entry.profit);
+      dayObj.estInrProfit += Number(entry.profit) * Number(entry.sellRate);
+    }
+
+    // Monthly bucket
+    const mKey = toMonthKey(created);
+    if (!monthMap.has(mKey)) {
+      monthMap.set(mKey, createBucket(mKey, formatMonthLabel(mKey)));
+    }
+    accumulateEntry(monthMap.get(mKey), entry);
+  }
+
+  const weeklyHistory = Array.from(weekMap.values()).sort((a, b) =>
+    b.key.localeCompare(a.key)
+  );
+  const monthlyHistory = Array.from(monthMap.values()).sort((a, b) =>
+    b.key.localeCompare(a.key)
+  );
+
+  const currentWeek = weekMap.get(currentWeekKey);
+  const previousWeek =
+    weekMap.get(prevWeekKey) || {
+      ...createBucket(prevWeekKey, formatWeekRange(prevWeekStart)),
+      weekStart: prevWeekStart,
+      days: createEmptyDays(prevWeekStart),
+    };
+
+  const currentMonth =
+    monthMap.get(currentMonthKey) ||
+    createBucket(currentMonthKey, formatMonthLabel(currentMonthKey));
+  const previousMonth =
+    monthMap.get(prevMonthKey) ||
+    createBucket(prevMonthKey, formatMonthLabel(prevMonthKey));
+
+  const weeksWithTrades = weeklyHistory.filter((w) => w.trades > 0);
+  const bestWeek =
+    weeksWithTrades.length > 0
+      ? weeksWithTrades.reduce((best, w) => (w.profitUsdt > best.profitUsdt ? w : best))
+      : null;
+
+  const bestMonth =
+    monthlyHistory.length > 0
+      ? monthlyHistory.reduce((best, m) => (m.profitUsdt > best.profitUsdt ? m : best))
+      : null;
+
+  return {
+    currentWeek,
+    previousWeek,
+    currentMonth,
+    previousMonth,
+    weeklyHistory,
+    monthlyHistory,
+    bestWeek,
+    bestMonth,
+  };
+}

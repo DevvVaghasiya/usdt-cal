@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import AuthPage from './pages/AuthPage';
 import DashboardPage from './pages/DashboardPage';
 import PnlPage from './pages/PnlPage';
+import AnalysisPage from './pages/AnalysisPage';
 import Navbar from './components/Navbar';
 import { apiRequest } from './utils/api';
 
@@ -83,6 +84,14 @@ export default function App() {
           element={
             <ProtectedLayout user={user} onLogout={handleLogout}>
               <PnlPage />
+            </ProtectedLayout>
+          }
+        />
+        <Route
+          path="/analysis"
+          element={
+            <ProtectedLayout user={user} onLogout={handleLogout}>
+              <AnalysisPage />
             </ProtectedLayout>
           }
         />

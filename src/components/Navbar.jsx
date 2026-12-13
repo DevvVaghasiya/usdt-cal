@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { Calculator, History, LogOut } from 'lucide-react';
+import { BarChart3, Calculator, History, LogOut } from 'lucide-react';
 
 export default function Navbar({ user, onLogout }) {
   return (
@@ -28,6 +28,13 @@ export default function Navbar({ user, onLogout }) {
             >
               <History size={16} />
               PnL
+            </NavLink>
+            <NavLink
+              to="/analysis"
+              className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+            >
+              <BarChart3 size={16} />
+              Analysis
             </NavLink>
           </nav>
         </div>
