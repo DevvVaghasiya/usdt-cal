@@ -1,0 +1,401 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Edit3, Plus, Trash2, X } from 'lucide-react';
+import { calculateTradeMetrics } from '../../shared/calc';
+import { apiRequest, formatDateTime, formatNumber, formatUsdt } from '../utils/api';
+
+export default function PnlPage() {
+  const [entries, setEntries] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const [editingEntry, setEditingEntry] = useState(null);
+  const [editForm, setEditForm] = useState({
+    buyInr: '',
+    buyRate: '',
+    sellInr: '',
+    sellRate: '',
+    notes: '',
+  });
+  const [editSynced, setEditSynced] = useState(false);
+  const [editError, setEditError] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const [deletingId, setDeletingId] = useState(null);
+
+  async function loadEntries() {
+    setLoading(true);
+    setError('');
+    try {
+      const data = await apiRequest('/api/entries');
+      setEntries(data.entries || []);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadEntries();
+  }, []);
+
+  const summary = useMemo(() => {
+    return entries.reduce(
+      (acc, item) => {
+        acc.totalEntries += 1;
+        acc.totalBuyInr += item.buyInr;
+        acc.totalProfit += item.profit;
+        return acc;
+      },
+      { totalEntries: 0, totalBuyInr: 0, totalProfit: 0 }
+    );
+  }, [entries]);
+
+  const editPreview = useMemo(
+    () =>
+      calculateTradeMetrics({
+        buyInr: editForm.buyInr,
+        buyRate: editForm.buyRate,
+        sellInr: editForm.sellInr,
+        sellRate: editForm.sellRate,
+      }),
+    [editForm]
+  );
+
+  function openEditModal(entry) {
+    setEditingEntry(entry);
+    setEditForm({
+      buyInr: String(entry.buyInr),
+      buyRate: String(entry.buyRate),
+      sellInr: String(entry.sellInr),
+      sellRate: String(entry.sellRate),
+      notes: entry.notes || '',
+    });
+    setEditSynced(entry.buyInr === entry.sellInr);
+    setEditError('');
+  }
+
+  function closeEditModal() {
+    setEditingEntry(null);
+    setEditError('');
+  }
+
+  async function handleSaveEdit(e) {
+    e.preventDefault();
+    if (!editPreview) {
+      setEditError('All INR and Rate fields must be positive numbers.');
+      return;
+    }
+
+    setSavingEdit(true);
+    setEditError('');
+    try {
+      const data = await apiRequest(`/api/entries/${editingEntry.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          buyInr: editPreview.buyInr,
+          buyRate: editPreview.buyRate,
+          sellInr: editPreview.sellInr,
+          sellRate: editPreview.sellRate,
+          notes: editForm.notes,
+        }),
+      });
+      setEntries((prev) =>
+        prev.map((item) => (item.id === editingEntry.id ? data.entry : item))
+      );
+      closeEditModal();
+    } catch (err) {
+      setEditError(err.message);
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
+  async function handleDelete(id) {
+    try {
+      await apiRequest(`/api/entries/${id}`, { method: 'DELETE' });
+      setEntries((prev) => prev.filter((item) => item.id !== id));
+      setDeletingId(null);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  return (
+    <main className="page-container">
+      <div className="page-header">
+        <div>
+          <h1>PnL History</h1>
+          <p>Review, edit, or delete all saved USDT buying &amp; selling entries.</p>
+        </div>
+        <Link to="/dashboard" className="btn-primary">
+          <Plus size={16} />
+          New Entry
+        </Link>
+      </div>
+
+      <div className="stats-grid">
+        <div className="stat-card">
+          <span className="stat-label">Total Entries</span>
+          <strong className="stat-value mono">{summary.totalEntries}</strong>
+        </div>
+        <div className="stat-card">
+          <span className="stat-label">Total Buy Volume</span>
+          <strong className="stat-value mono">₹{formatNumber(summary.totalBuyInr, 2)}</strong>
+        </div>
+        <div className="stat-card">
+          <span className="stat-label">Net Profit</span>
+          <strong
+            className={`stat-value mono ${
+              summary.totalProfit >= 0 ? 'text-green' : 'text-red'
+            }`}
+          >
+            {summary.totalProfit >= 0 ? '+' : ''}
+            {formatUsdt(summary.totalProfit)} USDT
+          </strong>
+        </div>
+      </div>
+
+      {error && <div className="alert-error mb-16">{error}</div>}
+
+      <div className="table-card">
+        {loading ? (
+          <div className="empty-state">Loading your PnL entries...</div>
+        ) : entries.length === 0 ? (
+          <div className="empty-state">
+            <p>No entries saved yet.</p>
+            <Link to="/dashboard" className="btn-primary">
+              Go to Calculator
+            </Link>
+          </div>
+        ) : (
+          <div className="table-scroll">
+            <table className="pnl-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th className="num">Buy INR</th>
+                  <th className="num">Buy Rate</th>
+                  <th className="num">Buy USDT</th>
+                  <th className="num">Sell INR</th>
+                  <th className="num">Sell Rate</th>
+                  <th className="num">Sell USDT</th>
+                  <th className="num">Profit (USDT)</th>
+                  <th>Notes</th>
+                  <th className="actions-col">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {entries.map((entry) => (
+                  <tr key={entry.id}>
+                    <td className="date-cell">{formatDateTime(entry.createdAt)}</td>
+                    <td className="num mono">₹{formatNumber(entry.buyInr, 2)}</td>
+                    <td className="num mono">₹{formatNumber(entry.buyRate, 2)}</td>
+                    <td className="num mono">{formatUsdt(entry.buyUsdt)}</td>
+                    <td className="num mono">₹{formatNumber(entry.sellInr, 2)}</td>
+                    <td className="num mono">₹{formatNumber(entry.sellRate, 2)}</td>
+                    <td className="num mono">{formatUsdt(entry.sellUsdt)}</td>
+                    <td
+                      className={`num mono profit-cell ${
+                        entry.profit >= 0 ? 'text-green' : 'text-red'
+                      }`}
+                    >
+                      {entry.profit >= 0 ? '+' : ''}
+                      {formatUsdt(entry.profit)}
+                    </td>
+                    <td className="notes-cell">{entry.notes || '—'}</td>
+                    <td className="actions-cell">
+                      {deletingId === entry.id ? (
+                        <div className="confirm-delete">
+                          <button
+                            type="button"
+                            className="btn-danger-sm"
+                            onClick={() => handleDelete(entry.id)}
+                          >
+                            Confirm
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-ghost-sm"
+                            onClick={() => setDeletingId(null)}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="row-actions">
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="Edit entry"
+                            onClick={() => openEditModal(entry)}
+                          >
+                            <Edit3 size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn danger"
+                            title="Delete entry"
+                            onClick={() => setDeletingId(entry.id)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {editingEntry && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <div className="modal-card">
+            <div className="modal-header">
+              <h2>Edit Entry #{editingEntry.id}</h2>
+              <button type="button" className="icon-btn" onClick={closeEditModal}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEdit} className="modal-form">
+              <div className="modal-grid">
+                <label className="field">
+                  <span>Buy Total INR (₹)</span>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    className="mono-input"
+                    value={editForm.buyInr}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setEditForm((prev) => ({
+                        ...prev,
+                        buyInr: val,
+                        sellInr: editSynced ? val : prev.sellInr,
+                      }));
+                    }}
+                    required
+                  />
+                </label>
+
+                <label className="field">
+                  <span>Buy Rate (₹)</span>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    className="mono-input"
+                    value={editForm.buyRate}
+                    onChange={(e) =>
+                      setEditForm((prev) => ({ ...prev, buyRate: e.target.value }))
+                    }
+                    required
+                  />
+                </label>
+
+                <label className="field">
+                  <span>Sell Total INR (₹)</span>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    className="mono-input"
+                    value={editForm.sellInr}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setEditSynced(val === editForm.buyInr);
+                      setEditForm((prev) => ({ ...prev, sellInr: val }));
+                    }}
+                    required
+                  />
+                </label>
+
+                <label className="field">
+                  <span>Sell Rate (₹)</span>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    className="mono-input"
+                    value={editForm.sellRate}
+                    onChange={(e) =>
+                      setEditForm((prev) => ({ ...prev, sellRate: e.target.value }))
+                    }
+                    required
+                  />
+                </label>
+              </div>
+
+              <label className="field">
+                <span>Notes</span>
+                <input
+                  type="text"
+                  value={editForm.notes}
+                  onChange={(e) =>
+                    setEditForm((prev) => ({ ...prev, notes: e.target.value }))
+                  }
+                  placeholder="Optional note"
+                  maxLength={500}
+                />
+              </label>
+
+              <div className="modal-preview">
+                <div>
+                  <span>Buy USDT</span>
+                  <strong className="mono">
+                    {editPreview ? formatUsdt(editPreview.buyUsdt) : '—'}
+                  </strong>
+                </div>
+                <div>
+                  <span>Sell USDT</span>
+                  <strong className="mono">
+                    {editPreview ? formatUsdt(editPreview.sellUsdt) : '—'}
+                  </strong>
+                </div>
+                <div>
+                  <span>Profit</span>
+                  <strong
+                    className={`mono ${
+                      editPreview
+                        ? editPreview.profit >= 0
+                          ? 'text-green'
+                          : 'text-red'
+                        : ''
+                    }`}
+                  >
+                    {editPreview
+                      ? `${editPreview.profit >= 0 ? '+' : ''}${formatUsdt(
+                          editPreview.profit
+                        )} USDT`
+                      : '—'}
+                  </strong>
+                </div>
+              </div>
+
+              {editError && <div className="alert-error">{editError}</div>}
+
+              <div className="modal-actions">
+                <button type="button" className="btn-ghost" onClick={closeEditModal}>
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  disabled={!editPreview || savingEdit}
+                >
+                  {savingEdit ? 'Updating...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}

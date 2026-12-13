@@ -1,0 +1,304 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowRight, CheckCircle2, History, RotateCcw, Save, TrendingDown, TrendingUp } from 'lucide-react';
+import TradeLegCard from '../components/TradeLegCard';
+import { calculateTradeMetrics, calculateUsdt } from '../../shared/calc';
+import { apiRequest, formatDateTime, formatNumber, formatUsdt } from '../utils/api';
+
+export default function DashboardPage() {
+  const [buyInr, setBuyInr] = useState('');
+  const [buyRate, setBuyRate] = useState('');
+  const [sellInr, setSellInr] = useState('');
+  const [sellRate, setSellRate] = useState('');
+  const [sellSynced, setSellSynced] = useState(true);
+  const [notes, setNotes] = useState('');
+
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [savedNotice, setSavedNotice] = useState(null);
+  const [recentEntries, setRecentEntries] = useState([]);
+
+  useEffect(() => {
+    apiRequest('/api/entries')
+      .then((data) => setRecentEntries((data.entries || []).slice(0, 5)))
+      .catch(() => {});
+  }, []);
+
+  const buyUsdt = useMemo(() => calculateUsdt(buyInr, buyRate), [buyInr, buyRate]);
+  const sellUsdt = useMemo(() => calculateUsdt(sellInr, sellRate), [sellInr, sellRate]);
+  const metrics = useMemo(
+    () => calculateTradeMetrics({ buyInr, buyRate, sellInr, sellRate }),
+    [buyInr, buyRate, sellInr, sellRate]
+  );
+
+  function handleBuyInrChange(val) {
+    setBuyInr(val);
+    if (sellSynced) {
+      setSellInr(val);
+    }
+    setSavedNotice(null);
+    setError('');
+  }
+
+  function handleSellInrChange(val) {
+    setSellInr(val);
+    setSellSynced(val === buyInr);
+    setSavedNotice(null);
+    setError('');
+  }
+
+  function handleResyncSellInr() {
+    setSellInr(buyInr);
+    setSellSynced(true);
+  }
+
+  function handleReset() {
+    setBuyInr('');
+    setBuyRate('');
+    setSellInr('');
+    setSellRate('');
+    setSellSynced(true);
+    setNotes('');
+    setError('');
+    setSavedNotice(null);
+  }
+
+  async function handleSaveEntry(e) {
+    e.preventDefault();
+    if (!metrics) {
+      setError('Enter valid positive values for Buying and Selling Total INR and Rate.');
+      return;
+    }
+
+    setSaving(true);
+    setError('');
+    setSavedNotice(null);
+
+    try {
+      const data = await apiRequest('/api/entries', {
+        method: 'POST',
+        body: JSON.stringify({
+          buyInr: metrics.buyInr,
+          buyRate: metrics.buyRate,
+          sellInr: metrics.sellInr,
+          sellRate: metrics.sellRate,
+          notes,
+        }),
+      });
+      setSavedNotice(data.entry);
+      setRecentEntries((prev) => [data.entry, ...prev].slice(0, 5));
+      setBuyInr('');
+      setBuyRate('');
+      setSellInr('');
+      setSellRate('');
+      setSellSynced(true);
+      setNotes('');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const profit = metrics ? metrics.profit : null;
+  const isPositive = profit !== null && profit >= 0;
+  const approxInrProfit = metrics !== null ? metrics.profit * metrics.sellRate : null;
+  const rateSpreadPct =
+    metrics !== null ? ((metrics.sellRate - metrics.buyRate) / metrics.buyRate) * 100 : null;
+
+  return (
+    <main className="page-container">
+      <div className="page-header">
+        <div>
+          <h1>USDT Arbitrage Calculator</h1>
+          <p>Enter Buying INR &amp; Rate, enter Selling Rate (INR auto-fills), and save your Profit to PostgreSQL.</p>
+        </div>
+        <button type="button" className="btn-ghost" onClick={handleReset}>
+          <RotateCcw size={15} />
+          Clear
+        </button>
+      </div>
+
+      <form onSubmit={handleSaveEntry}>
+        <div className="calculator-grid">
+          <TradeLegCard
+            variant="buy"
+            stepNumber="1"
+            title="Buying"
+            subtitle="Total INR spent and buy rate per USDT"
+            inr={buyInr}
+            rate={buyRate}
+            usdt={buyUsdt}
+            onInrChange={handleBuyInrChange}
+            onRateChange={(val) => {
+              setBuyRate(val);
+              setSavedNotice(null);
+              setError('');
+            }}
+            inrPlaceholder="10000"
+            ratePlaceholder="100"
+          />
+
+          <TradeLegCard
+            variant="sell"
+            stepNumber="2"
+            title="Selling"
+            subtitle="INR mirrors Buying automatically — enter sell rate"
+            inr={sellInr}
+            rate={sellRate}
+            usdt={sellUsdt}
+            onInrChange={handleSellInrChange}
+            onRateChange={(val) => {
+              setSellRate(val);
+              setSavedNotice(null);
+              setError('');
+            }}
+            inrPlaceholder="10000"
+            ratePlaceholder="102"
+            isSynced={sellSynced}
+            onResync={handleResyncSellInr}
+          />
+        </div>
+
+        <section
+          className={`profit-panel ${
+            profit === null ? 'neutral' : isPositive ? 'positive' : 'negative'
+          }`}
+        >
+          <div className="profit-main">
+            <div className="profit-label-row">
+              <span className="step-chip step-profit">3</span>
+              <span className="profit-heading">
+                {profit === null || isPositive ? (
+                  <TrendingUp size={18} />
+                ) : (
+                  <TrendingDown size={18} />
+                )}
+                Profit
+              </span>
+              <span className="profit-formula">
+                Buying Total USDT − Selling Total USDT
+              </span>
+            </div>
+
+            <div className="profit-value mono">
+              {profit !== null
+                ? `${profit > 0 ? '+' : ''}${formatUsdt(profit)} USDT`
+                : '0.00 USDT'}
+            </div>
+
+            <div className="profit-meta">
+              <span>
+                Buy: <strong className="mono">{buyUsdt !== null ? formatUsdt(buyUsdt) : '—'}</strong> USDT
+              </span>
+              <span>
+                Sell: <strong className="mono">{sellUsdt !== null ? formatUsdt(sellUsdt) : '—'}</strong> USDT
+              </span>
+              {approxInrProfit !== null && (
+                <span>
+                  Est. INR Value: <strong className="mono">₹{formatNumber(approxInrProfit, 2)}</strong>
+                </span>
+              )}
+              {rateSpreadPct !== null && (
+                <span>
+                  Spread: <strong className="mono">{rateSpreadPct >= 0 ? '+' : ''}{formatNumber(rateSpreadPct, 2)}%</strong>
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="profit-actions">
+            <input
+              type="text"
+              className="notes-input"
+              placeholder="Optional note (e.g. Binance P2P)"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              maxLength={500}
+            />
+            <button
+              type="submit"
+              className="btn-primary save-btn"
+              disabled={!metrics || saving}
+            >
+              <Save size={16} />
+              {saving ? 'Saving...' : 'Save Entry'}
+            </button>
+          </div>
+        </section>
+
+        {error && <div className="alert-error mt-16">{error}</div>}
+
+        {savedNotice && (
+          <div className="alert-success mt-16">
+            <div className="alert-success-text">
+              <CheckCircle2 size={18} />
+              <span>
+                Entry saved to database! Profit:{' '}
+                <strong className="mono">
+                  {savedNotice.profit >= 0 ? '+' : ''}
+                  {formatUsdt(savedNotice.profit)} USDT
+                </strong>
+              </span>
+            </div>
+            <Link to="/pnl" className="btn-link">
+              View in PnL →
+            </Link>
+          </div>
+        )}
+      </form>
+
+      {recentEntries.length > 0 && (
+        <section className="recent-section">
+          <div className="recent-header">
+            <div className="recent-title">
+              <History size={16} />
+              <h2>Recent Saved Entries</h2>
+            </div>
+            <Link to="/pnl" className="btn-link">
+              Manage all in PnL <ArrowRight size={14} style={{ verticalAlign: 'middle' }} />
+            </Link>
+          </div>
+
+          <div className="table-card">
+            <div className="table-scroll">
+              <table className="pnl-table">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th className="num">Buy INR</th>
+                    <th className="num">Buy Rate</th>
+                    <th className="num">Buy USDT</th>
+                    <th className="num">Sell Rate</th>
+                    <th className="num">Sell USDT</th>
+                    <th className="num">Profit (USDT)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {recentEntries.map((entry) => (
+                    <tr key={entry.id}>
+                      <td className="date-cell">{formatDateTime(entry.createdAt)}</td>
+                      <td className="num mono">₹{formatNumber(entry.buyInr, 2)}</td>
+                      <td className="num mono">₹{formatNumber(entry.buyRate, 2)}</td>
+                      <td className="num mono">{formatUsdt(entry.buyUsdt)}</td>
+                      <td className="num mono">₹{formatNumber(entry.sellRate, 2)}</td>
+                      <td className="num mono">{formatUsdt(entry.sellUsdt)}</td>
+                      <td
+                        className={`num mono profit-cell ${
+                          entry.profit >= 0 ? 'text-green' : 'text-red'
+                        }`}
+                      >
+                        {entry.profit >= 0 ? '+' : ''}
+                        {formatUsdt(entry.profit)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      )}
+    </main>
+  );
+}
