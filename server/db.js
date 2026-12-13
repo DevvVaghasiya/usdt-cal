@@ -5,17 +5,32 @@ dotenv.config();
 
 const { Pool } = pg;
 
+const isLocalDatabaseUrl =
+  process.env.DATABASE_URL &&
+  (process.env.DATABASE_URL.includes('localhost') ||
+    process.env.DATABASE_URL.includes('127.0.0.1'));
+
 export const pool = new Pool(
   process.env.DATABASE_URL
     ? {
         connectionString: process.env.DATABASE_URL,
+        ssl:
+          isLocalDatabaseUrl || process.env.PGSSLMODE === 'disable'
+            ? false
+            : { rejectUnauthorized: false },
+        max: 10,
+        idleTimeoutMillis: 30000,
+        connectionTimeoutMillis: 5000,
       }
     : {
-        host: process.env.PGHOST || 'localhost',
+        host: process.env.PGHOST || '127.0.0.1',
         port: Number(process.env.PGPORT) || 5432,
         user: process.env.PGUSER || 'postgres',
         password: process.env.PGPASSWORD,
         database: process.env.PGDATABASE || 'usdt_calculator',
+        max: 10,
+        idleTimeoutMillis: 30000,
+        connectionTimeoutMillis: 5000,
       }
 );
 

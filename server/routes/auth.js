@@ -1,9 +1,29 @@
+import crypto from 'node:crypto';
+import { promisify } from 'node:util';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { pool } from '../db.js';
 import { requireAuth, setAuthCookie, signAuthToken } from '../middleware/auth.js';
 
+const scryptAsync = promisify(crypto.scrypt);
 const router = Router();
+
+async function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = await scryptAsync(password, salt, 64);
+  return `scrypt$${salt}$${derived.toString('hex')}`;
+}
+
+async function verifyPassword(password, storedHash) {
+  if (storedHash.startsWith('scrypt$')) {
+    const [, salt, keyHex] = storedHash.split('$');
+    if (!salt || !keyHex) return false;
+    const derived = await scryptAsync(password, salt, 64);
+    const keyBuf = Buffer.from(keyHex, 'hex');
+    return keyBuf.length === derived.length && crypto.timingSafeEqual(keyBuf, derived);
+  }
+  return bcrypt.compare(password, storedHash);
+}
 
 router.post('/signup', async (req, res) => {
   try {
@@ -21,7 +41,7 @@ router.post('/signup', async (req, res) => {
       return res.status(400).json({ error: 'Password must be at least 6 characters.' });
     }
 
-    const passwordHash = await bcrypt.hash(password, 10);
+    const passwordHash = await hashPassword(password);
 
     const { rows } = await pool.query(
       `INSERT INTO users (username, email, password_hash)
@@ -56,7 +76,7 @@ router.post('/login', async (req, res) => {
     const { rows } = await pool.query(
       `SELECT id, username, email, password_hash, created_at
        FROM users
-       WHERE LOWER(email) = $1`,
+       WHERE email = $1`,
       [email]
     );
 
@@ -65,7 +85,7 @@ router.post('/login', async (req, res) => {
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
 
-    const valid = await bcrypt.compare(password, userRecord.password_hash);
+    const valid = await verifyPassword(password, userRecord.password_hash);
     if (!valid) {
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
