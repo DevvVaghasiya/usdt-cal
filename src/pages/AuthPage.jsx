@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, Calculator, Lock, Mail, User } from 'lucide-react';
+import { ArrowRight, Lock, Mail, User } from 'lucide-react';
 import { apiRequest } from '../utils/api';
 
 export default function AuthPage({ onAuthSuccess }) {
@@ -42,9 +42,7 @@ export default function AuthPage({ onAuthSuccess }) {
       <div className="auth-glow" aria-hidden="true" />
       <div className="auth-card">
         <div className="auth-brand">
-          <div className="brand-icon">
-            <Calculator size={22} />
-          </div>
+          <img className="brand-logo" src="/usdt-desk-logo.svg" alt="" aria-hidden="true" />
           <div>
             <h1>USDT Desk</h1>
             <p>INR ↔ USDT Arbitrage &amp; PnL Tracker</p>

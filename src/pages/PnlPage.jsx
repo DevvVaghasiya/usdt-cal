@@ -159,7 +159,7 @@ export default function PnlPage() {
 
       {error && <div className="alert-error mb-16">{error}</div>}
 
-      <div className="table-card">
+      <div className="table-card desktop-only">
         {loading ? (
           <div className="empty-state">Loading your PnL entries...</div>
         ) : entries.length === 0 ? (
@@ -248,6 +248,104 @@ export default function PnlPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+      </div>
+
+      <div className="mobile-only">
+        {loading ? (
+          <div className="table-card">
+            <div className="empty-state">Loading your PnL entries...</div>
+          </div>
+        ) : entries.length === 0 ? (
+          <div className="table-card">
+            <div className="empty-state">
+              <p>No entries saved yet.</p>
+              <Link to="/dashboard" className="btn-primary">
+                Go to Calculator
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <div className="mobile-cards">
+            {entries.map((entry) => (
+              <div key={entry.id} className="mobile-trade-card">
+                <div className="mobile-card-top">
+                  <span className="date-cell">{formatDateTime(entry.createdAt)}</span>
+                  <span
+                    className={`mobile-profit-pill mono ${
+                      entry.profit >= 0 ? 'pos' : 'neg'
+                    }`}
+                  >
+                    {entry.profit >= 0 ? '+' : ''}
+                    {formatUsdt(entry.profit)} USDT
+                  </span>
+                </div>
+
+                <div className="mobile-card-grid">
+                  <div className="mobile-metric">
+                    <span className="mobile-metric-label">Buy</span>
+                    <strong className="mono">
+                      ₹{formatNumber(entry.buyInr, 0)} @ ₹{formatNumber(entry.buyRate, 2)}
+                    </strong>
+                    <span className="mobile-metric-sub mono">
+                      {formatUsdt(entry.buyUsdt)} USDT
+                    </span>
+                  </div>
+                  <div className="mobile-metric">
+                    <span className="mobile-metric-label">Sell</span>
+                    <strong className="mono">
+                      ₹{formatNumber(entry.sellInr, 0)} @ ₹{formatNumber(entry.sellRate, 2)}
+                    </strong>
+                    <span className="mobile-metric-sub mono">
+                      {formatUsdt(entry.sellUsdt)} USDT
+                    </span>
+                  </div>
+                </div>
+
+                {entry.notes && <div className="mobile-notes">{entry.notes}</div>}
+
+                <div className="mobile-card-actions">
+                  {deletingId === entry.id ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn-danger-sm mobile-action-btn"
+                        onClick={() => handleDelete(entry.id)}
+                      >
+                        Confirm Delete
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-ghost-sm mobile-action-btn"
+                        onClick={() => setDeletingId(null)}
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="btn-ghost mobile-action-btn"
+                        onClick={() => openEditModal(entry)}
+                      >
+                        <Edit3 size={15} />
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-ghost danger-outline mobile-action-btn"
+                        onClick={() => setDeletingId(entry.id)}
+                      >
+                        <Trash2 size={15} />
+                        Delete
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </div>

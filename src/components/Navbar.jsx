@@ -6,38 +6,34 @@ export default function Navbar({ user, onLogout }) {
   return (
     <header className="topbar">
       <div className="topbar-inner">
-        <div className="topbar-left">
-          <div className="brand-mini">
-            <div className="brand-icon sm">
-              <Calculator size={18} />
-            </div>
-            <span>USDT Desk</span>
-          </div>
-
-          <nav className="nav-links" aria-label="Main navigation">
-            <NavLink
-              to="/dashboard"
-              className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-            >
-              <Calculator size={16} />
-              Dashboard
-            </NavLink>
-            <NavLink
-              to="/pnl"
-              className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-            >
-              <History size={16} />
-              PnL
-            </NavLink>
-            <NavLink
-              to="/analysis"
-              className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-            >
-              <BarChart3 size={16} />
-              Analysis
-            </NavLink>
-          </nav>
+        <div className="brand-mini">
+          <img className="brand-logo sm" src="/usdt-desk-logo.svg" alt="" aria-hidden="true" />
+          <span>USDT Desk</span>
         </div>
+
+        <nav className="nav-links" aria-label="Main navigation">
+          <NavLink
+            to="/dashboard"
+            className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+          >
+            <Calculator size={16} />
+            <span>Dashboard</span>
+          </NavLink>
+          <NavLink
+            to="/pnl"
+            className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+          >
+            <History size={16} />
+            <span>PnL</span>
+          </NavLink>
+          <NavLink
+            to="/analysis"
+            className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+          >
+            <BarChart3 size={16} />
+            <span>Analysis</span>
+          </NavLink>
+        </nav>
 
         <div className="topbar-right">
           <div className="user-pill" title={user?.email}>
@@ -46,7 +42,7 @@ export default function Navbar({ user, onLogout }) {
           </div>
           <button type="button" className="btn-ghost" onClick={onLogout}>
             <LogOut size={16} />
-            Logout
+            <span>Logout</span>
           </button>
         </div>
       </div>

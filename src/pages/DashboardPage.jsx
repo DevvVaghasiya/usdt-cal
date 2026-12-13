@@ -260,7 +260,7 @@ export default function DashboardPage() {
             </Link>
           </div>
 
-          <div className="table-card">
+          <div className="table-card desktop-only">
             <div className="table-scroll">
               <table className="pnl-table">
                 <thead>
@@ -296,6 +296,44 @@ export default function DashboardPage() {
                 </tbody>
               </table>
             </div>
+          </div>
+
+          <div className="mobile-cards mobile-only">
+            {recentEntries.map((entry) => (
+              <div key={entry.id} className="mobile-trade-card">
+                <div className="mobile-card-top">
+                  <span className="date-cell">{formatDateTime(entry.createdAt)}</span>
+                  <span
+                    className={`mobile-profit-pill mono ${
+                      entry.profit >= 0 ? 'pos' : 'neg'
+                    }`}
+                  >
+                    {entry.profit >= 0 ? '+' : ''}
+                    {formatUsdt(entry.profit)} USDT
+                  </span>
+                </div>
+                <div className="mobile-card-grid">
+                  <div className="mobile-metric">
+                    <span className="mobile-metric-label">Buy</span>
+                    <strong className="mono">
+                      ₹{formatNumber(entry.buyInr, 0)} @ ₹{formatNumber(entry.buyRate, 2)}
+                    </strong>
+                    <span className="mobile-metric-sub mono">
+                      {formatUsdt(entry.buyUsdt)} USDT
+                    </span>
+                  </div>
+                  <div className="mobile-metric">
+                    <span className="mobile-metric-label">Sell</span>
+                    <strong className="mono">
+                      ₹{formatNumber(entry.sellInr, 0)} @ ₹{formatNumber(entry.sellRate, 2)}
+                    </strong>
+                    <span className="mobile-metric-sub mono">
+                      {formatUsdt(entry.sellUsdt)} USDT
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ))}
           </div>
         </section>
       )}

@@ -246,7 +246,7 @@ export default function AnalysisPage() {
                 <h2>Weekly Profit History</h2>
                 <span className="section-hint">Click a week to view its daily chart</span>
               </div>
-              <div className="table-card">
+              <div className="table-card desktop-only">
                 {analysis.weeklyHistory.every((w) => w.trades === 0) ? (
                   <div className="empty-state">
                     <p>No trades saved yet for weekly profit analysis.</p>
@@ -310,6 +310,68 @@ export default function AnalysisPage() {
                   </div>
                 )}
               </div>
+
+              <div className="mobile-only">
+                {analysis.weeklyHistory.every((w) => w.trades === 0) ? (
+                  <div className="table-card">
+                    <div className="empty-state">
+                      <p>No trades saved yet for weekly profit analysis.</p>
+                      <Link to="/dashboard" className="btn-primary">
+                        Add First Entry
+                      </Link>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mobile-cards">
+                    {analysis.weeklyHistory.map((week) => (
+                      <button
+                        key={week.key}
+                        type="button"
+                        className={`mobile-trade-card mobile-period-btn ${
+                          week.key === activeWeek.key ? 'selected-card' : ''
+                        }`}
+                        onClick={() => setSelectedWeekKey(week.key)}
+                      >
+                        <div className="mobile-card-top">
+                          <div className="period-cell">
+                            <span>{week.label}</span>
+                            {week.key === analysis.currentWeek.key && (
+                              <span className="tag-current">Current</span>
+                            )}
+                          </div>
+                          <span
+                            className={`mobile-profit-pill mono ${
+                              week.profitUsdt >= 0 ? 'pos' : 'neg'
+                            }`}
+                          >
+                            {week.profitUsdt >= 0 ? '+' : ''}
+                            {formatUsdt(week.profitUsdt)} USDT
+                          </span>
+                        </div>
+                        <div className="mobile-card-grid">
+                          <div className="mobile-metric">
+                            <span className="mobile-metric-label">Volume &amp; Trades</span>
+                            <strong className="mono">₹{formatNumber(week.buyInr, 0)}</strong>
+                            <span className="mobile-metric-sub">{week.trades} trades</span>
+                          </div>
+                          <div className="mobile-metric">
+                            <span className="mobile-metric-label">Est. INR &amp; Spread</span>
+                            <strong className="mono">₹{formatNumber(week.estInrProfit, 2)}</strong>
+                            <span className="mobile-metric-sub mono">
+                              {week.trades > 0
+                                ? `${week.avgSpreadPct >= 0 ? '+' : ''}${formatNumber(
+                                    week.avgSpreadPct,
+                                    2
+                                  )}%`
+                                : '—'}
+                            </span>
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             </section>
 
             <section className="analysis-section">
@@ -317,7 +379,7 @@ export default function AnalysisPage() {
                 <h2>Monthly Profit History</h2>
                 <span className="section-hint">Aggregated by calendar month</span>
               </div>
-              <div className="table-card">
+              <div className="table-card desktop-only">
                 {analysis.monthlyHistory.length === 0 ? (
                   <div className="empty-state">
                     <p>No trades saved yet for monthly profit analysis.</p>
@@ -378,6 +440,63 @@ export default function AnalysisPage() {
                         })}
                       </tbody>
                     </table>
+                  </div>
+                )}
+              </div>
+
+              <div className="mobile-only">
+                {analysis.monthlyHistory.length === 0 ? (
+                  <div className="table-card">
+                    <div className="empty-state">
+                      <p>No trades saved yet for monthly profit analysis.</p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mobile-cards">
+                    {analysis.monthlyHistory.map((month) => {
+                      const isPos = month.profitUsdt >= 0;
+                      const widthPct = Math.max(
+                        8,
+                        Math.round((Math.abs(month.profitUsdt) / maxMonthAbs) * 100)
+                      );
+                      return (
+                        <div key={month.key} className="mobile-trade-card">
+                          <div className="mobile-card-top">
+                            <div className="period-cell">
+                              {isPos ? (
+                                <TrendingUp size={14} className="text-green" />
+                              ) : (
+                                <TrendingDown size={14} className="text-red" />
+                              )}
+                              <span>{month.label}</span>
+                            </div>
+                            <span className={`mobile-profit-pill mono ${isPos ? 'pos' : 'neg'}`}>
+                              {isPos ? '+' : ''}
+                              {formatUsdt(month.profitUsdt)} USDT
+                            </span>
+                          </div>
+                          <div className="month-bar-track">
+                            <div
+                              className={`month-bar-fill ${isPos ? 'pos' : 'neg'}`}
+                              style={{ width: `${widthPct}%` }}
+                            />
+                          </div>
+                          <div className="mobile-card-grid">
+                            <div className="mobile-metric">
+                              <span className="mobile-metric-label">Volume &amp; Trades</span>
+                              <strong className="mono">₹{formatNumber(month.buyInr, 0)}</strong>
+                              <span className="mobile-metric-sub">{month.trades} trades</span>
+                            </div>
+                            <div className="mobile-metric">
+                              <span className="mobile-metric-label">Est. INR Profit</span>
+                              <strong className="mono">
+                                ₹{formatNumber(month.estInrProfit, 2)}
+                              </strong>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
