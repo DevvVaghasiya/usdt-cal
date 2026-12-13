@@ -2,7 +2,7 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import dotenv from 'dotenv';
-import { initDatabase } from './db.js';
+import { connectionString, initDatabase } from './db.js';
 import authRouter from './routes/auth.js';
 import entriesRouter from './routes/entries.js';
 
@@ -28,12 +28,18 @@ function ensureDbInitialized() {
 
 app.use('/api', async (req, res, next) => {
   if (req.path === '/health') return next();
+  if (process.env.VERCEL && !connectionString && !process.env.PGHOST) {
+    return res.status(500).json({
+      error: 'Database not configured. Add DATABASE_URL in Vercel Environment Variables and redeploy.',
+    });
+  }
   try {
     await ensureDbInitialized();
     next();
   } catch (err) {
     console.error('Database initialization error:', err);
-    res.status(500).json({ error: 'Database connection failed.' });
+    const code = err?.code ? ` (${err.code})` : '';
+    res.status(500).json({ error: `Database connection failed${code}.` });
   }
 });
 

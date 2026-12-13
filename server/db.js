@@ -5,22 +5,28 @@ dotenv.config();
 
 const { Pool } = pg;
 
+export const connectionString =
+  process.env.DATABASE_URL ||
+  process.env.POSTGRES_URL ||
+  process.env.POSTGRES_PRISMA_URL ||
+  '';
+
 const isLocalDatabaseUrl =
-  process.env.DATABASE_URL &&
-  (process.env.DATABASE_URL.includes('localhost') ||
-    process.env.DATABASE_URL.includes('127.0.0.1'));
+  connectionString &&
+  (connectionString.includes('localhost') ||
+    connectionString.includes('127.0.0.1'));
 
 export const pool = new Pool(
-  process.env.DATABASE_URL
+  connectionString
     ? {
-        connectionString: process.env.DATABASE_URL,
+        connectionString,
         ssl:
           isLocalDatabaseUrl || process.env.PGSSLMODE === 'disable'
             ? false
             : { rejectUnauthorized: false },
         max: 10,
         idleTimeoutMillis: 30000,
-        connectionTimeoutMillis: 5000,
+        connectionTimeoutMillis: 10000,
       }
     : {
         host: process.env.PGHOST || '127.0.0.1',
@@ -30,7 +36,7 @@ export const pool = new Pool(
         database: process.env.PGDATABASE || 'usdt_calculator',
         max: 10,
         idleTimeoutMillis: 30000,
-        connectionTimeoutMillis: 5000,
+        connectionTimeoutMillis: 10000,
       }
 );
 
