@@ -1,6 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, History, RotateCcw, Save, TrendingDown, TrendingUp } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  ArrowRight,
+  CheckCircle2,
+  History,
+  RotateCcw,
+  Save,
+  TrendingDown,
+  TrendingUp,
+} from 'lucide-react';
 import TradeLegCard from '../components/TradeLegCard';
 import { calculateTradeMetrics, calculateUsdt } from '../../shared/calc';
 import { apiRequest, formatDateTime, formatNumber, formatUsdt } from '../utils/api';
@@ -107,16 +116,32 @@ export default function DashboardPage() {
     metrics !== null ? ((metrics.sellRate - metrics.buyRate) / metrics.buyRate) * 100 : null;
 
   return (
-    <main className="page-container">
-      <div className="page-header">
-        <div>
-          <h1>USDT Arbitrage Calculator</h1>
-          <p>Enter Buying INR &amp; Rate, enter Selling Rate (INR auto-fills), and save your Profit to PostgreSQL.</p>
+    <main className="page-container dashboard-page">
+      <div className="page-header dashboard-hero">
+        <div className="dashboard-hero-copy">
+          <div className="dashboard-eyebrow">
+            <span className="dashboard-live-dot" />
+            Trade workspace
+            <span className="dashboard-eyebrow-divider">/</span>
+            INR ↔ USDT
+          </div>
+          <h1>
+            USDT trade
+            <span>calculator</span>
+          </h1>
+          <p>See your buy, sell, and potential return at a glance.</p>
         </div>
-        <button type="button" className="btn-ghost" onClick={handleReset}>
-          <RotateCcw size={15} />
-          Clear
-        </button>
+        <div className="dashboard-hero-side">
+          <div className="dashboard-currency-mark" aria-hidden="true">
+            <span>₹</span>
+            <ArrowLeftRight size={18} />
+            <span>₮</span>
+          </div>
+          <button type="button" className="btn-ghost dashboard-clear" onClick={handleReset}>
+            <RotateCcw size={15} />
+            Reset
+          </button>
+        </div>
       </div>
 
       <form onSubmit={handleSaveEntry}>
