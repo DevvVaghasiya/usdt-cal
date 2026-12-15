@@ -92,12 +92,12 @@ export default function TradeLegCard({
 
       {onPartyNameChange && (
         <label className="field party-field">
-          <span>{isBuy ? 'Buyer Name' : 'Seller Name'}</span>
+          <span>{isBuy ? 'Seller Name' : 'Buyer Name'}</span>
           <div className="input-wrap">
             <User size={15} className="input-icon" />
             <input
               type="text"
-              placeholder={isBuy ? 'Enter buyer name' : 'Enter seller name'}
+              placeholder={isBuy ? 'Enter seller name' : 'Enter buyer name'}
               value={partyName}
               onChange={(e) => onPartyNameChange(e.target.value)}
               maxLength={120}

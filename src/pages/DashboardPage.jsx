@@ -166,9 +166,9 @@ export default function DashboardPage() {
             inr={buyInr}
             rate={buyRate}
             usdt={buyUsdt}
-            partyName={buyerName}
+            partyName={sellerName}
             onPartyNameChange={(val) => {
-              setBuyerName(val);
+              setSellerName(val);
               setSavedNotice(null);
               setError('');
             }}
@@ -190,9 +190,9 @@ export default function DashboardPage() {
             inr={sellInr}
             rate={sellRate}
             usdt={sellUsdt}
-            partyName={sellerName}
+            partyName={buyerName}
             onPartyNameChange={(val) => {
-              setSellerName(val);
+              setBuyerName(val);
               setSavedNotice(null);
               setError('');
             }}
