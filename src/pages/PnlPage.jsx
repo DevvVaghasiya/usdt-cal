@@ -460,11 +460,10 @@ export default function PnlPage() {
             ))}
           </div>
 
-          <div className="pnl-pill-group" role="group" aria-label="Filter by profit or loss">
+          <div className="pnl-pill-group" role="group" aria-label="Filter by profit status">
             {[
               { id: 'ALL', label: 'All PnL' },
               { id: 'PROFIT', label: 'Profit' },
-              { id: 'LOSS', label: 'Loss' },
             ].map((opt) => (
               <button
                 key={opt.id}
