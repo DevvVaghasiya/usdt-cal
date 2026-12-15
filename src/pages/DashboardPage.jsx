@@ -4,6 +4,7 @@ import {
   ArrowLeftRight,
   ArrowRight,
   CheckCircle2,
+  Copy,
   History,
   RotateCcw,
   Save,
@@ -27,13 +28,19 @@ export default function DashboardPage() {
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [recentError, setRecentError] = useState('');
   const [savedNotice, setSavedNotice] = useState(null);
   const [recentEntries, setRecentEntries] = useState([]);
 
   useEffect(() => {
-    apiRequest('/api/entries')
-      .then((data) => setRecentEntries((data.entries || []).slice(0, 5)))
-      .catch(() => {});
+    apiRequest('/api/entries?limit=5')
+      .then((data) => {
+        setRecentEntries((data.entries || []).slice(0, 5));
+        setRecentError('');
+      })
+      .catch((err) => {
+        setRecentError(err.message || 'Failed to load recent entries.');
+      });
   }, []);
 
   const buyUsdt = useMemo(() => calculateUsdt(buyInr, buyRate), [buyInr, buyRate]);
@@ -76,6 +83,21 @@ export default function DashboardPage() {
     setNotes('');
     setError('');
     setSavedNotice(null);
+  }
+
+  function handleCloneEntry(entry) {
+    setBuyInr(String(entry.buyInr));
+    setBuyRate(String(entry.buyRate));
+    setSellInr(String(entry.sellInr));
+    setSellRate(String(entry.sellRate));
+    setBuyerName(entry.buyerName || '');
+    setSellerName(entry.sellerName || '');
+    setSellSynced(entry.buyInr === entry.sellInr);
+    setPaymentType(entry.paymentType || 'UPI');
+    setNotes(entry.notes || '');
+    setError('');
+    setSavedNotice(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   async function handleSaveEntry(e) {
@@ -311,6 +333,10 @@ export default function DashboardPage() {
         )}
       </form>
 
+      {recentError && (
+        <div className="alert-error mt-16">{recentError}</div>
+      )}
+
       {recentEntries.length > 0 && (
         <section className="recent-section">
           <div className="recent-header">
@@ -338,6 +364,7 @@ export default function DashboardPage() {
                     <th className="num">Sell Rate</th>
                     <th className="num">Sell USDT</th>
                     <th className="num">Profit (USDT)</th>
+                    <th className="actions-col">Reuse</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -367,6 +394,17 @@ export default function DashboardPage() {
                       >
                         {entry.profit >= 0 ? '+' : ''}
                         {formatUsdt(entry.profit)}
+                      </td>
+                      <td className="actions-cell">
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          title="Reuse trade in calculator"
+                          aria-label="Reuse trade in calculator"
+                          onClick={() => handleCloneEntry(entry)}
+                        >
+                          <Copy size={14} />
+                        </button>
                       </td>
                     </tr>
                   ))}
@@ -425,6 +463,16 @@ export default function DashboardPage() {
                       {formatUsdt(entry.sellUsdt)} USDT
                     </span>
                   </div>
+                </div>
+                <div className="mobile-card-actions">
+                  <button
+                    type="button"
+                    className="btn-ghost mobile-action-btn"
+                    onClick={() => handleCloneEntry(entry)}
+                  >
+                    <Copy size={14} />
+                    Reuse in Calculator
+                  </button>
                 </div>
               </div>
             ))}

@@ -1,15 +1,75 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Edit3, Plus, Search, Trash2, X } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Edit3,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { calculateTradeMetrics } from '../../shared/calc';
 import { apiRequest, formatDateTime, formatNumber, formatUsdt } from '../utils/api';
 
+const PAGE_SIZE = 25;
+
+function escapeCsvCell(value) {
+  const str = String(value ?? '');
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function buildQueryParams({ search, paymentType, pnlType, fromDate, toDate, sortBy, sortDir, limit, offset }) {
+  const params = new URLSearchParams();
+  if (search.trim()) params.set('search', search.trim());
+  if (paymentType !== 'ALL') params.set('paymentType', paymentType);
+  if (pnlType !== 'ALL') params.set('pnlType', pnlType);
+  if (fromDate) params.set('from', new Date(`${fromDate}T00:00:00`).toISOString());
+  if (toDate) params.set('to', new Date(`${toDate}T23:59:59.999`).toISOString());
+  if (sortBy) params.set('sortBy', sortBy);
+  if (sortDir) params.set('sortDir', sortDir);
+  if (limit !== undefined) params.set('limit', String(limit));
+  if (offset !== undefined) params.set('offset', String(offset));
+  return params.toString();
+}
+
 export default function PnlPage() {
   const [entries, setEntries] = useState([]);
+  const [totalEntriesCount, setTotalEntriesCount] = useState(0);
+  const [summary, setSummary] = useState({
+    totalEntries: 0,
+    totalBuyInr: 0,
+    totalSellInr: 0,
+    totalProfit: 0,
+    estInrProfit: 0,
+    winningTrades: 0,
+    winRate: 0,
+    avgSpreadPct: 0,
+  });
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [exporting, setExporting] = useState(false);
 
+  // Filters & sorting
+  const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [paymentFilter, setPaymentFilter] = useState('ALL');
+  const [pnlFilter, setPnlFilter] = useState('ALL');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [sortBy, setSortBy] = useState('createdAt');
+  const [sortDir, setSortDir] = useState('desc');
+  const [page, setPage] = useState(0);
+
+  // Edit modal state
   const [editingEntry, setEditingEntry] = useState(null);
   const [editForm, setEditForm] = useState({
     buyInr: '',
@@ -27,44 +87,188 @@ export default function PnlPage() {
 
   const [deletingId, setDeletingId] = useState(null);
 
-  async function loadEntries() {
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+      setPage(0);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  const loadData = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const data = await apiRequest('/api/entries');
-      setEntries(data.entries || []);
+      const listQs = buildQueryParams({
+        search: debouncedSearch,
+        paymentType: paymentFilter,
+        pnlType: pnlFilter,
+        fromDate,
+        toDate,
+        sortBy,
+        sortDir,
+        limit: PAGE_SIZE,
+        offset: page * PAGE_SIZE,
+      });
+      const summaryQs = buildQueryParams({
+        search: debouncedSearch,
+        paymentType: paymentFilter,
+        pnlType: pnlFilter,
+        fromDate,
+        toDate,
+      });
+
+      const [listData, summaryData] = await Promise.all([
+        apiRequest(`/api/entries?${listQs}`),
+        apiRequest(`/api/entries/summary?${summaryQs}`),
+      ]);
+
+      setEntries(listData.entries || []);
+      setTotalEntriesCount(listData.total ?? (listData.entries || []).length);
+      if (summaryData.summary) {
+        setSummary(summaryData.summary);
+      }
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
     }
-  }
+  }, [debouncedSearch, paymentFilter, pnlFilter, fromDate, toDate, sortBy, sortDir, page]);
 
   useEffect(() => {
-    loadEntries();
-  }, []);
+    loadData();
+  }, [loadData]);
 
-  const filteredEntries = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return entries;
-    return entries.filter(
-      (item) =>
-        (item.buyerName || '').toLowerCase().includes(q) ||
-        (item.sellerName || '').toLowerCase().includes(q)
-    );
-  }, [entries, searchQuery]);
+  // Close edit modal on Escape key
+  useEffect(() => {
+    if (!editingEntry) return undefined;
+    function onKeyDown(e) {
+      if (e.key === 'Escape') {
+        closeEditModal();
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editingEntry]);
 
-  const summary = useMemo(() => {
-    return filteredEntries.reduce(
-      (acc, item) => {
-        acc.totalEntries += 1;
-        acc.totalBuyInr += item.buyInr;
-        acc.totalProfit += item.profit;
-        return acc;
-      },
-      { totalEntries: 0, totalBuyInr: 0, totalProfit: 0 }
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) ||
+    paymentFilter !== 'ALL' ||
+    pnlFilter !== 'ALL' ||
+    Boolean(fromDate) ||
+    Boolean(toDate);
+
+  function clearAllFilters() {
+    setSearchQuery('');
+    setDebouncedSearch('');
+    setPaymentFilter('ALL');
+    setPnlFilter('ALL');
+    setFromDate('');
+    setToDate('');
+    setPage(0);
+  }
+
+  function handleSort(column) {
+    setPage(0);
+    if (sortBy === column) {
+      setSortDir((prev) => (prev === 'desc' ? 'asc' : 'desc'));
+    } else {
+      setSortBy(column);
+      setSortDir('desc');
+    }
+  }
+
+  function renderSortIcon(column) {
+    if (sortBy !== column) return <ArrowUpDown size={13} className="sort-icon muted" />;
+    return sortDir === 'asc' ? (
+      <ArrowUp size={13} className="sort-icon active" />
+    ) : (
+      <ArrowDown size={13} className="sort-icon active" />
     );
-  }, [filteredEntries]);
+  }
+
+  async function handleExportCsv() {
+    setExporting(true);
+    setError('');
+    try {
+      const rows = [];
+      let offset = 0;
+      let hasMore = true;
+      while (hasMore) {
+        const qs = buildQueryParams({
+          search: debouncedSearch,
+          paymentType: paymentFilter,
+          pnlType: pnlFilter,
+          fromDate,
+          toDate,
+          sortBy,
+          sortDir,
+          limit: 500,
+          offset,
+        });
+        const data = await apiRequest(`/api/entries?${qs}`);
+        rows.push(...(data.entries || []));
+        offset += data.entries?.length || 0;
+        hasMore = data.hasMore;
+      }
+
+      const headers = [
+        'ID',
+        'Date',
+        'Buyer',
+        'Seller',
+        'Payment Type',
+        'Buy INR',
+        'Buy Rate',
+        'Buy USDT',
+        'Sell INR',
+        'Sell Rate',
+        'Sell USDT',
+        'Profit (USDT)',
+        'Est. INR Profit',
+        'Notes',
+      ];
+
+      const csvLines = [
+        headers.join(','),
+        ...rows.map((entry) =>
+          [
+            entry.id,
+            entry.createdAt,
+            entry.buyerName || '',
+            entry.sellerName || '',
+            entry.paymentType || '',
+            entry.buyInr,
+            entry.buyRate,
+            entry.buyUsdt,
+            entry.sellInr,
+            entry.sellRate,
+            entry.sellUsdt,
+            entry.profit,
+            (Number(entry.profit) * Number(entry.sellRate)).toFixed(2),
+            entry.notes || '',
+          ]
+            .map(escapeCsvCell)
+            .join(',')
+        ),
+      ];
+
+      const blob = new Blob([csvLines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const todayStr = new Date().toISOString().slice(0, 10);
+      link.href = url;
+      link.setAttribute('download', `usdt-pnl-${todayStr}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err.message || 'Failed to export CSV.');
+    } finally {
+      setExporting(false);
+    }
+  }
 
   const editPreview = useMemo(
     () =>
@@ -108,7 +312,7 @@ export default function PnlPage() {
     setSavingEdit(true);
     setEditError('');
     try {
-      const data = await apiRequest(`/api/entries/${editingEntry.id}`, {
+      await apiRequest(`/api/entries/${editingEntry.id}`, {
         method: 'PUT',
         body: JSON.stringify({
           buyInr: editPreview.buyInr,
@@ -121,10 +325,8 @@ export default function PnlPage() {
           notes: editForm.notes,
         }),
       });
-      setEntries((prev) =>
-        prev.map((item) => (item.id === editingEntry.id ? data.entry : item))
-      );
       closeEditModal();
+      await loadData();
     } catch (err) {
       setEditError(err.message);
     } finally {
@@ -135,34 +337,57 @@ export default function PnlPage() {
   async function handleDelete(id) {
     try {
       await apiRequest(`/api/entries/${id}`, { method: 'DELETE' });
-      setEntries((prev) => prev.filter((item) => item.id !== id));
       setDeletingId(null);
+      if (entries.length === 1 && page > 0) {
+        setPage((prev) => prev - 1);
+      } else {
+        await loadData();
+      }
     } catch (err) {
       setError(err.message);
     }
   }
+
+  const totalPages = Math.max(1, Math.ceil(totalEntriesCount / PAGE_SIZE));
+  const rangeStart = totalEntriesCount === 0 ? 0 : page * PAGE_SIZE + 1;
+  const rangeEnd = Math.min(totalEntriesCount, (page + 1) * PAGE_SIZE);
 
   return (
     <main className="page-container">
       <div className="page-header">
         <div>
           <h1>PnL History</h1>
-          <p>Review, edit, or delete all saved USDT buying &amp; selling entries.</p>
+          <p>Review, filter, export, edit, or delete all saved USDT buying &amp; selling entries.</p>
         </div>
-        <Link to="/dashboard" className="btn-primary">
-          <Plus size={16} />
-          New Entry
-        </Link>
+        <div className="page-header-actions">
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={handleExportCsv}
+            disabled={exporting || totalEntriesCount === 0}
+          >
+            <Download size={16} />
+            {exporting ? 'Exporting...' : 'Export CSV'}
+          </button>
+          <Link to="/dashboard" className="btn-primary">
+            <Plus size={16} />
+            New Entry
+          </Link>
+        </div>
       </div>
 
-      <div className="stats-grid">
+      <div className="stats-grid stats-grid-4">
         <div className="stat-card">
           <span className="stat-label">Total Entries</span>
           <strong className="stat-value mono">{summary.totalEntries}</strong>
+          <span className="stat-sub mono">
+            Win Rate: {formatNumber(summary.winRate, 1)}% ({summary.winningTrades}/{summary.totalEntries})
+          </span>
         </div>
         <div className="stat-card">
           <span className="stat-label">Total Buy Volume</span>
           <strong className="stat-value mono">₹{formatNumber(summary.totalBuyInr, 2)}</strong>
+          <span className="stat-sub mono">Sell: ₹{formatNumber(summary.totalSellInr, 2)}</span>
         </div>
         <div className="stat-card">
           <span className="stat-label">Net Profit</span>
@@ -174,21 +399,37 @@ export default function PnlPage() {
             {summary.totalProfit >= 0 ? '+' : ''}
             {formatUsdt(summary.totalProfit)} USDT
           </strong>
+          <span className="stat-sub mono">
+            Est. {summary.estInrProfit >= 0 ? '+' : '-'}₹
+            {formatNumber(Math.abs(summary.estInrProfit), 2)}
+          </span>
+        </div>
+        <div className="stat-card">
+          <span className="stat-label">Avg Spread</span>
+          <strong
+            className={`stat-value mono ${
+              summary.avgSpreadPct >= 0 ? 'text-green' : 'text-red'
+            }`}
+          >
+            {summary.avgSpreadPct >= 0 ? '+' : ''}
+            {formatNumber(summary.avgSpreadPct, 2)}%
+          </strong>
+          <span className="stat-sub">Across filtered deals</span>
         </div>
       </div>
 
       {error && <div className="alert-error mb-16">{error}</div>}
 
-      <div className="pnl-toolbar">
+      <div className="pnl-toolbar pnl-toolbar-expanded">
         <div className="pnl-search-wrap">
           <Search size={16} className="input-icon" />
           <input
             type="text"
             className="has-icon pnl-search-input"
-            placeholder="Search deal by buyer or seller name..."
+            placeholder="Search by buyer, seller, or notes..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            aria-label="Search deals by buyer or seller name"
+            aria-label="Search deals by buyer, seller, or notes"
           />
           {searchQuery && (
             <button
@@ -201,52 +442,139 @@ export default function PnlPage() {
             </button>
           )}
         </div>
-        {searchQuery.trim() && (
-          <span className="pnl-search-count">
-            Showing {filteredEntries.length} of {entries.length} deals
-          </span>
-        )}
+
+        <div className="pnl-filters-row">
+          <div className="pnl-pill-group" role="group" aria-label="Filter by payment type">
+            {['ALL', 'UPI', 'CDM'].map((type) => (
+              <button
+                key={type}
+                type="button"
+                className={`hpnl-filter-pill ${paymentFilter === type ? 'active' : ''}`}
+                onClick={() => {
+                  setPaymentFilter(type);
+                  setPage(0);
+                }}
+              >
+                {type === 'ALL' ? 'All Pay' : type}
+              </button>
+            ))}
+          </div>
+
+          <div className="pnl-pill-group" role="group" aria-label="Filter by profit or loss">
+            {[
+              { id: 'ALL', label: 'All PnL' },
+              { id: 'PROFIT', label: 'Profit' },
+              { id: 'LOSS', label: 'Loss' },
+            ].map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={`hpnl-filter-pill ${pnlFilter === opt.id ? 'active' : ''}`}
+                onClick={() => {
+                  setPnlFilter(opt.id);
+                  setPage(0);
+                }}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="pnl-date-filters">
+            <input
+              type="date"
+              className="pnl-date-input"
+              value={fromDate}
+              onChange={(e) => {
+                setFromDate(e.target.value);
+                setPage(0);
+              }}
+              aria-label="From date"
+              title="From date"
+            />
+            <span className="pnl-date-sep">to</span>
+            <input
+              type="date"
+              className="pnl-date-input"
+              value={toDate}
+              onChange={(e) => {
+                setToDate(e.target.value);
+                setPage(0);
+              }}
+              aria-label="To date"
+              title="To date"
+            />
+          </div>
+
+          {hasActiveFilters && (
+            <button type="button" className="btn-ghost-sm" onClick={clearAllFilters}>
+              Clear filters
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="table-card desktop-only">
         {loading ? (
           <div className="empty-state">Loading your PnL entries...</div>
         ) : entries.length === 0 ? (
-          <div className="empty-state">
-            <p>No entries saved yet.</p>
-            <Link to="/dashboard" className="btn-primary">
-              Go to Calculator
-            </Link>
-          </div>
-        ) : filteredEntries.length === 0 ? (
-          <div className="empty-state">
-            <p>No deals found matching &ldquo;{searchQuery.trim()}&rdquo;.</p>
-            <button type="button" className="btn-ghost" onClick={() => setSearchQuery('')}>
-              Clear search
-            </button>
-          </div>
+          hasActiveFilters ? (
+            <div className="empty-state">
+              <p>No deals match your current filters.</p>
+              <button type="button" className="btn-ghost" onClick={clearAllFilters}>
+                Clear filters
+              </button>
+            </div>
+          ) : (
+            <div className="empty-state">
+              <p>No entries saved yet.</p>
+              <Link to="/dashboard" className="btn-primary">
+                Go to Calculator
+              </Link>
+            </div>
+          )
         ) : (
           <div className="table-scroll">
             <table className="pnl-table">
               <thead>
                 <tr>
-                  <th>Date</th>
+                  <th>
+                    <button type="button" className="th-sort-btn" onClick={() => handleSort('createdAt')}>
+                      Date {renderSortIcon('createdAt')}
+                    </button>
+                  </th>
                   <th>Buyer</th>
                   <th>Seller</th>
                   <th>Payment</th>
-                  <th className="num">Buy INR</th>
-                  <th className="num">Buy Rate</th>
+                  <th className="num">
+                    <button type="button" className="th-sort-btn num" onClick={() => handleSort('buyInr')}>
+                      Buy INR {renderSortIcon('buyInr')}
+                    </button>
+                  </th>
+                  <th className="num">
+                    <button type="button" className="th-sort-btn num" onClick={() => handleSort('buyRate')}>
+                      Buy Rate {renderSortIcon('buyRate')}
+                    </button>
+                  </th>
                   <th className="num">Buy USDT</th>
                   <th className="num">Sell INR</th>
-                  <th className="num">Sell Rate</th>
+                  <th className="num">
+                    <button type="button" className="th-sort-btn num" onClick={() => handleSort('sellRate')}>
+                      Sell Rate {renderSortIcon('sellRate')}
+                    </button>
+                  </th>
                   <th className="num">Sell USDT</th>
-                  <th className="num">Profit (USDT)</th>
+                  <th className="num">
+                    <button type="button" className="th-sort-btn num" onClick={() => handleSort('profit')}>
+                      Profit (USDT) {renderSortIcon('profit')}
+                    </button>
+                  </th>
                   <th>Notes</th>
                   <th className="actions-col">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredEntries.map((entry) => (
+                {entries.map((entry) => (
                   <tr key={entry.id}>
                     <td className="date-cell">{formatDateTime(entry.createdAt)}</td>
                     <td className="party-cell">{entry.buyerName || '—'}</td>
@@ -299,6 +627,7 @@ export default function PnlPage() {
                             type="button"
                             className="icon-btn"
                             title="Edit entry"
+                            aria-label="Edit entry"
                             onClick={() => openEditModal(entry)}
                           >
                             <Edit3 size={15} />
@@ -307,6 +636,7 @@ export default function PnlPage() {
                             type="button"
                             className="icon-btn danger"
                             title="Delete entry"
+                            aria-label="Delete entry"
                             onClick={() => setDeletingId(entry.id)}
                           >
                             <Trash2 size={15} />
@@ -329,25 +659,25 @@ export default function PnlPage() {
           </div>
         ) : entries.length === 0 ? (
           <div className="table-card">
-            <div className="empty-state">
-              <p>No entries saved yet.</p>
-              <Link to="/dashboard" className="btn-primary">
-                Go to Calculator
-              </Link>
-            </div>
-          </div>
-        ) : filteredEntries.length === 0 ? (
-          <div className="table-card">
-            <div className="empty-state">
-              <p>No deals found matching &ldquo;{searchQuery.trim()}&rdquo;.</p>
-              <button type="button" className="btn-ghost" onClick={() => setSearchQuery('')}>
-                Clear search
-              </button>
-            </div>
+            {hasActiveFilters ? (
+              <div className="empty-state">
+                <p>No deals match your current filters.</p>
+                <button type="button" className="btn-ghost" onClick={clearAllFilters}>
+                  Clear filters
+                </button>
+              </div>
+            ) : (
+              <div className="empty-state">
+                <p>No entries saved yet.</p>
+                <Link to="/dashboard" className="btn-primary">
+                  Go to Calculator
+                </Link>
+              </div>
+            )}
           </div>
         ) : (
           <div className="mobile-cards">
-            {filteredEntries.map((entry) => (
+            {entries.map((entry) => (
               <div key={entry.id} className="mobile-trade-card">
                 <div className="mobile-card-top">
                   <span className="date-cell">{formatDateTime(entry.createdAt)}</span>
@@ -447,12 +777,56 @@ export default function PnlPage() {
         )}
       </div>
 
+      {totalEntriesCount > 0 && (
+        <div className="pnl-pagination">
+          <span className="pnl-pagination-info mono">
+            Showing {rangeStart}–{rangeEnd} of {totalEntriesCount} deals
+          </span>
+          <div className="pnl-pagination-controls">
+            <button
+              type="button"
+              className="btn-ghost-sm"
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              disabled={page === 0 || loading}
+            >
+              <ChevronLeft size={15} />
+              Prev
+            </button>
+            <span className="pnl-page-indicator mono">
+              Page {page + 1} / {totalPages}
+            </span>
+            <button
+              type="button"
+              className="btn-ghost-sm"
+              onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+              disabled={page >= totalPages - 1 || loading}
+            >
+              Next
+              <ChevronRight size={15} />
+            </button>
+          </div>
+        </div>
+      )}
+
       {editingEntry && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true">
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeEditModal();
+          }}
+        >
           <div className="modal-card">
             <div className="modal-header">
-              <h2>Edit Entry #{editingEntry.id}</h2>
-              <button type="button" className="icon-btn" onClick={closeEditModal}>
+              <h2 id="edit-modal-title">Edit Entry #{editingEntry.id}</h2>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={closeEditModal}
+                aria-label="Close"
+              >
                 <X size={18} />
               </button>
             </div>

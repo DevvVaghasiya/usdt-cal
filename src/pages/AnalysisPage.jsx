@@ -11,6 +11,7 @@ import {
   buildMonthCalendar,
   formatCompactUsdt,
   getPeriodSummary,
+  getWeekStart,
   toLocalDateKey,
 } from '../../shared/analysis';
 import { apiRequest, formatDateTime, formatNumber, formatUsdt } from '../utils/api';
@@ -23,9 +24,142 @@ const TABS = [
 ];
 
 const WEEKDAY_HEADERS = ['S', 'M', 'T', 'W', 'TH', 'F', 'S'];
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const WEEK_DAYS_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+function groupDailyRows(rows) {
+  const days = new Map();
+  for (const row of rows) {
+    if (!days.has(row.date)) {
+      days.set(row.date, {
+        key: row.date,
+        date: row.date,
+        trades: 0,
+        buyInr: 0,
+        profitUsdt: 0,
+        estInrProfit: 0,
+      });
+    }
+    const day = days.get(row.date);
+    day.trades += row.trades;
+    day.buyInr += row.buyInr;
+    day.profitUsdt += row.profitUsdt;
+    day.estInrProfit += row.estInrProfit;
+  }
+  return Array.from(days.values());
+}
+
+function buildProfitChartBars(dailyTotals, mode, anchorDate) {
+  const ref = new Date(anchorDate);
+  const byDate = new Map(dailyTotals.map((day) => [day.date, day]));
+  const toBar = (date, label) => {
+    const day = byDate.get(date);
+    return {
+      key: date,
+      label,
+      profitUsdt: day?.profitUsdt || 0,
+      buyInr: day?.buyInr || 0,
+      trades: day?.trades || 0,
+    };
+  };
+
+  if (mode === 'day') {
+    const dayKey = toLocalDateKey(ref);
+    return {
+      title: 'Daily profit',
+      bars: byDate.has(dayKey)
+        ? [toBar(dayKey, ref.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }))]
+        : [],
+    };
+  }
+
+  if (mode === 'week') {
+    const start = getWeekStart(ref);
+    const buckets = WEEK_DAYS_SHORT.map((label, idx) => {
+      const d = new Date(start);
+      d.setDate(d.getDate() + idx);
+      return toBar(toLocalDateKey(d), label);
+    });
+    return { title: 'Daily profit (this week)', bars: buckets };
+  }
+
+  if (mode === 'month') {
+    const year = ref.getFullYear();
+    const month = ref.getMonth();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const buckets = Array.from({ length: daysInMonth }, (_, idx) => {
+      const d = new Date(year, month, idx + 1);
+      return toBar(toLocalDateKey(d), String(idx + 1));
+    });
+    return { title: 'Daily profit (this month)', bars: buckets };
+  }
+
+  // year
+  const year = ref.getFullYear();
+  const buckets = MONTH_SHORT.map((label, idx) => {
+    const monthKey = `${year}-${String(idx + 1).padStart(2, '0')}`;
+    const monthDays = dailyTotals.filter((day) => day.date.startsWith(`${monthKey}-`));
+    return monthDays.reduce(
+      (bucket, day) => ({
+        ...bucket,
+        profitUsdt: bucket.profitUsdt + day.profitUsdt,
+        buyInr: bucket.buyInr + day.buyInr,
+        trades: bucket.trades + day.trades,
+      }),
+      { key: monthKey, label, profitUsdt: 0, buyInr: 0, trades: 0 }
+    );
+  });
+  return { title: `Monthly profit (${year})`, bars: buckets };
+}
+
+function buildPeriodSummary(dailyTotals, mode, anchorDate, entries) {
+  const period = getPeriodSummary([], mode, anchorDate);
+  const totals = dailyTotals.reduce(
+    (result, day) => {
+      const date = new Date(`${day.date}T12:00:00`);
+      if (date >= period.start && date <= period.end) {
+        result.trades += day.trades;
+        result.buyInr += day.buyInr;
+        result.profitUsdt += day.profitUsdt;
+        result.estInrProfit += day.estInrProfit;
+      }
+      return result;
+    },
+    { trades: 0, buyInr: 0, profitUsdt: 0, estInrProfit: 0 }
+  );
+  return { ...period, ...totals, entries };
+}
+
+function buildPaymentBreakdown(rows, mode, anchorDate) {
+  const period = getPeriodSummary([], mode, anchorDate);
+  const groups = {
+    UPI: { key: 'UPI', label: 'UPI', trades: 0, buyInr: 0, profitUsdt: 0 },
+    CDM: { key: 'CDM', label: 'CDM', trades: 0, buyInr: 0, profitUsdt: 0 },
+  };
+  let totalBuyInr = 0;
+
+  for (const row of rows) {
+    const date = new Date(`${row.date}T12:00:00`);
+    if (date < period.start || date > period.end) continue;
+    totalBuyInr += row.buyInr;
+    const type = row.paymentType.toUpperCase();
+    if (type === 'UPI' || type === 'CDM') {
+      groups[type].trades += row.trades;
+      groups[type].buyInr += row.buyInr;
+      groups[type].profitUsdt += row.profitUsdt;
+    }
+  }
+
+  return Object.values(groups).map((g) => ({
+    ...g,
+    volumeSharePct: totalBuyInr > 0 ? (g.buyInr / totalBuyInr) * 100 : 0,
+  }));
+}
 
 export default function AnalysisPage() {
-  const [entries, setEntries] = useState([]);
+  const [dailyRows, setDailyRows] = useState([]);
+  const [periodEntries, setPeriodEntries] = useState([]);
+  const [totalPeriodEntries, setTotalPeriodEntries] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -37,29 +171,76 @@ export default function AnalysisPage() {
   useEffect(() => {
     setLoading(true);
     setError('');
-    apiRequest('/api/entries')
-      .then((data) => {
-        setEntries(data.entries || []);
+    const period = getPeriodSummary([], activeTab, anchorDate);
+    const monthStart = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1);
+    const monthEnd = new Date(anchorDate.getFullYear(), anchorDate.getMonth() + 1, 0, 23, 59, 59, 999);
+    const rangeStart = new Date(Math.min(period.start.getTime(), monthStart.getTime()));
+    const rangeEnd = new Date(Math.max(period.end.getTime(), monthEnd.getTime()));
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+
+    const summaryParams = new URLSearchParams({
+      from: rangeStart.toISOString(),
+      to: rangeEnd.toISOString(),
+      groupBy: 'day',
+      timeZone,
+    });
+    const entryParams = new URLSearchParams({
+      from: period.start.toISOString(),
+      to: period.end.toISOString(),
+      limit: '25',
+      offset: '0',
+    });
+    if (paymentFilter !== 'ALL') {
+      summaryParams.set('paymentType', paymentFilter);
+      entryParams.set('paymentType', paymentFilter);
+    }
+
+    Promise.all([
+      apiRequest(`/api/entries/summary?${summaryParams}`),
+      apiRequest(`/api/entries?${entryParams}`),
+    ])
+      .then(([summaryData, entryData]) => {
+        setDailyRows(summaryData.daily || []);
+        setPeriodEntries(entryData.entries || []);
+        setTotalPeriodEntries(entryData.total || 0);
       })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, []);
+  }, [activeTab, anchorDate, paymentFilter]);
 
-  const filteredEntries = useMemo(() => {
-    if (paymentFilter === 'ALL') return entries;
-    return entries.filter(
-      (entry) => (entry.paymentType || '').toUpperCase() === paymentFilter
-    );
-  }, [entries, paymentFilter]);
+  const dailyTotals = useMemo(() => groupDailyRows(dailyRows), [dailyRows]);
 
   const periodSummary = useMemo(
-    () => getPeriodSummary(filteredEntries, activeTab, anchorDate),
-    [filteredEntries, activeTab, anchorDate]
+    () => buildPeriodSummary(dailyTotals, activeTab, anchorDate, periodEntries),
+    [dailyTotals, activeTab, anchorDate, periodEntries]
   );
 
   const calendar = useMemo(
-    () => buildMonthCalendar(filteredEntries, anchorDate),
-    [filteredEntries, anchorDate]
+    () =>
+      buildMonthCalendar(
+        dailyTotals.map((day) => ({
+          createdAt: `${day.date}T12:00:00`,
+          buyInr: day.buyInr,
+          profit: day.profitUsdt,
+        })),
+        anchorDate
+      ),
+    [dailyTotals, anchorDate]
+  );
+
+  const chartData = useMemo(
+    () => buildProfitChartBars(dailyTotals, activeTab, anchorDate),
+    [dailyTotals, activeTab, anchorDate]
+  );
+
+  const maxAbsBar = useMemo(
+    () => Math.max(0.0001, ...chartData.bars.map((b) => Math.abs(b.profitUsdt))),
+    [chartData]
+  );
+
+  const paymentBreakdown = useMemo(
+    () => buildPaymentBreakdown(dailyRows, activeTab, anchorDate),
+    [dailyRows, activeTab, anchorDate]
   );
 
   const selectedDateKey = useMemo(() => toLocalDateKey(anchorDate), [anchorDate]);
@@ -233,8 +414,8 @@ export default function AnalysisPage() {
                 </div>
 
                 <div className="hpnl-weekdays">
-                  {WEEKDAY_HEADERS.map((label) => (
-                    <span key={label} className="hpnl-weekday">
+                  {WEEKDAY_HEADERS.map((label, idx) => (
+                    <span key={`${label}-${idx}`} className="hpnl-weekday">
                       {label}
                     </span>
                   ))}
@@ -289,6 +470,92 @@ export default function AnalysisPage() {
               </div>
             </section>
 
+            {/* Visual Profit Chart & Payment Breakdown */}
+            <section className="hpnl-section-frame">
+              <div className="hpnl-analytics-grid">
+                <div className="hpnl-chart-card">
+                  <div className="hpnl-calendar-header">
+                    <h2>{chartData.title}</h2>
+                    <span className="hpnl-calendar-month">{periodSummary.label}</span>
+                  </div>
+
+                  {chartData.bars.length === 0 ? (
+                    <div className="hpnl-chart-empty">No deals recorded for this period.</div>
+                  ) : (
+                    <div className={`hpnl-bar-chart ${activeTab === 'month' ? 'dense' : ''}`}>
+                      {chartData.bars.map((bar) => {
+                        const pct = Math.round((Math.abs(bar.profitUsdt) / maxAbsBar) * 100);
+                        const barPos = bar.profitUsdt >= 0;
+                        const hasActivity = bar.trades > 0;
+                        return (
+                          <div
+                            key={bar.key}
+                            className="hpnl-bar-col"
+                            title={
+                              hasActivity
+                                ? `${bar.label}: ${barPos ? '+' : ''}${formatUsdt(bar.profitUsdt)} USDT (${bar.trades} ${bar.trades === 1 ? 'deal' : 'deals'}, ₹${formatNumber(bar.buyInr, 0)})`
+                                : `${bar.label}: No deals`
+                            }
+                          >
+                            <div className="hpnl-bar-track">
+                              <div
+                                className={`hpnl-bar-fill ${
+                                  !hasActivity ? 'empty' : barPos ? 'pos' : 'neg'
+                                }`}
+                                style={{ height: hasActivity ? `${Math.max(8, pct)}%` : '4px' }}
+                              />
+                            </div>
+                            <span className="hpnl-bar-label">{bar.label}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="hpnl-chart-card">
+                  <div className="hpnl-calendar-header">
+                    <h2>UPI vs CDM breakdown</h2>
+                    <span className="hpnl-calendar-month">{periodSummary.trades} deals</span>
+                  </div>
+
+                  <div className="hpnl-breakdown-list">
+                    {paymentBreakdown.map((item) => {
+                      const pos = item.profitUsdt >= 0;
+                      return (
+                        <div key={item.key} className="hpnl-breakdown-row">
+                          <div className="hpnl-breakdown-top">
+                            <div className="hpnl-breakdown-title">
+                              <span className={`payment-badge ${item.key.toLowerCase()}`}>
+                                {item.label}
+                              </span>
+                              <span className="hpnl-breakdown-count">
+                                {item.trades} {item.trades === 1 ? 'deal' : 'deals'} ·{' '}
+                                {formatNumber(item.volumeSharePct, 1)}% vol
+                              </span>
+                            </div>
+                            <strong className={`mono ${pos ? 'text-green' : 'text-red'}`}>
+                              {pos ? '+' : ''}
+                              {formatUsdt(item.profitUsdt)} USDT
+                            </strong>
+                          </div>
+                          <div className="hpnl-progress-track">
+                            <div
+                              className={`hpnl-progress-fill ${item.key.toLowerCase()}`}
+                              style={{ width: `${Math.min(100, item.volumeSharePct)}%` }}
+                            />
+                          </div>
+                          <div className="hpnl-breakdown-sub mono">
+                            Buy Volume: ₹{formatNumber(item.buyInr, 2)}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </section>
+
             {/* Deals for Selected Period */}
             {periodSummary.entries.length > 0 && (
               <section className="hpnl-section-frame">
@@ -299,6 +566,11 @@ export default function AnalysisPage() {
                       Open PnL History →
                     </Link>
                   </div>
+                  {totalPeriodEntries > periodEntries.length && (
+                    <p className="hpnl-deals-limit">
+                      Showing the latest {periodEntries.length} of {totalPeriodEntries} deals.
+                    </p>
+                  )}
 
                   <div className="hpnl-deals-list">
                     {periodSummary.entries.map((entry) => {

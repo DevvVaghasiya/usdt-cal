@@ -41,7 +41,7 @@ export const pool = new Pool(
 );
 
 /**
- * Ensures required PostgreSQL tables and indexes exist on startup.
+ * Creates or upgrades the PostgreSQL schema. Run through `npm run migrate`.
  */
 export async function initDatabase() {
   await pool.query(`
@@ -78,11 +78,18 @@ export async function initDatabase() {
     ALTER TABLE pnl_entries
     ADD COLUMN IF NOT EXISTS buyer_name VARCHAR(255) NOT NULL DEFAULT '',
     ADD COLUMN IF NOT EXISTS seller_name VARCHAR(255) NOT NULL DEFAULT '',
-    ADD COLUMN IF NOT EXISTS payment_type VARCHAR(16) NOT NULL DEFAULT '';
+    ADD COLUMN IF NOT EXISTS payment_type VARCHAR(16) NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS notes TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
   `);
 
   await pool.query(`
     CREATE INDEX IF NOT EXISTS idx_pnl_entries_user_created
     ON pnl_entries (user_id, created_at DESC);
+  `);
+
+  await pool.query(`
+    CREATE INDEX IF NOT EXISTS idx_pnl_entries_user_payment_created
+    ON pnl_entries (user_id, payment_type, created_at DESC);
   `);
 }

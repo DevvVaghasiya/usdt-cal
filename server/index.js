@@ -2,7 +2,7 @@ import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, ensureDbInitialized } from './app.js';
+import { app } from './app.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -18,16 +18,6 @@ if (fs.existsSync(distDir)) {
   });
 }
 
-async function start() {
-  try {
-    await ensureDbInitialized();
-    app.listen(PORT, () => {
-      console.log(`USDT Calculator server running on http://localhost:${PORT}`);
-    });
-  } catch (err) {
-    console.error('Failed to start server:', err);
-    process.exit(1);
-  }
-}
-
-start();
+app.listen(PORT, () => {
+  console.log(`USDT Calculator server running on http://localhost:${PORT}`);
+});

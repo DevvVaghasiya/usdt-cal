@@ -8,6 +8,7 @@
     "dev:server": "node server/index.js",
     "dev:client": "vite",
     "build": "vite build",
+    "migrate": "node server/migrate.js",
     "start": "node server/index.js"
   },
   "dependencies": {
