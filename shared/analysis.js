@@ -200,3 +200,130 @@ export function buildAnalysis(entries, referenceDate = new Date()) {
     bestMonth,
   };
 }
+
+/**
+ * Formats a USDT value compactly for calendar day tiles (e.g. 12.5₮, 1.2K₮).
+ */
+export function formatCompactUsdt(value) {
+  const abs = Math.abs(Number(value) || 0);
+  if (abs >= 1000000) return `${(abs / 1000000).toFixed(1)}M₮`;
+  if (abs >= 1000) return `${(abs / 1000).toFixed(1)}K₮`;
+  if (abs >= 100) return `${abs.toFixed(0)}₮`;
+  if (abs >= 10) return `${abs.toFixed(1)}₮`;
+  return `${abs.toFixed(2)}₮`;
+}
+
+/**
+ * Computes period bounds, label, and aggregated metrics for 'day' | 'week' | 'month' | 'year'.
+ */
+export function getPeriodSummary(entries, mode, anchorDate) {
+  const ref = new Date(anchorDate);
+  let start;
+  let end;
+  let label;
+
+  if (mode === 'day') {
+    start = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate(), 0, 0, 0, 0);
+    end = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate(), 23, 59, 59, 999);
+    label = start.toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+  } else if (mode === 'week') {
+    start = getWeekStart(ref);
+    end = new Date(start);
+    end.setDate(end.getDate() + 6);
+    end.setHours(23, 59, 59, 999);
+    label = formatWeekRange(start);
+  } else if (mode === 'month') {
+    start = new Date(ref.getFullYear(), ref.getMonth(), 1, 0, 0, 0, 0);
+    end = new Date(ref.getFullYear(), ref.getMonth() + 1, 0, 23, 59, 59, 999);
+    label = start.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+  } else {
+    start = new Date(ref.getFullYear(), 0, 1, 0, 0, 0, 0);
+    end = new Date(ref.getFullYear(), 11, 31, 23, 59, 59, 999);
+    label = String(ref.getFullYear());
+  }
+
+  let trades = 0;
+  let buyInr = 0;
+  let profitUsdt = 0;
+  let estInrProfit = 0;
+  const matchingEntries = [];
+
+  for (const entry of entries || []) {
+    const created = new Date(entry.createdAt);
+    if (Number.isNaN(created.getTime())) continue;
+    if (created >= start && created <= end) {
+      trades += 1;
+      buyInr += Number(entry.buyInr);
+      profitUsdt += Number(entry.profit);
+      estInrProfit += Number(entry.profit) * Number(entry.sellRate);
+      matchingEntries.push(entry);
+    }
+  }
+
+  return {
+    mode,
+    start,
+    end,
+    label,
+    trades,
+    buyInr,
+    profitUsdt,
+    estInrProfit,
+    entries: matchingEntries,
+  };
+}
+
+/**
+ * Builds a 7-column (Sun-Sat) calendar grid for the month of anchorDate.
+ */
+export function buildMonthCalendar(entries, anchorDate, todayDate = new Date()) {
+  const year = anchorDate.getFullYear();
+  const month = anchorDate.getMonth();
+  const firstDay = new Date(year, month, 1);
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const leadingEmpty = firstDay.getDay(); // 0 = Sun
+  const todayKey = toLocalDateKey(todayDate);
+
+  const dayMap = new Map();
+  for (const entry of entries || []) {
+    const created = new Date(entry.createdAt);
+    if (Number.isNaN(created.getTime())) continue;
+    if (created.getFullYear() !== year || created.getMonth() !== month) continue;
+
+    const key = toLocalDateKey(created);
+    if (!dayMap.has(key)) {
+      dayMap.set(key, { trades: 0, profitUsdt: 0, estInrProfit: 0, buyInr: 0 });
+    }
+    const bucket = dayMap.get(key);
+    bucket.trades += 1;
+    bucket.profitUsdt += Number(entry.profit);
+    bucket.estInrProfit += Number(entry.profit) * Number(entry.sellRate);
+    bucket.buyInr += Number(entry.buyInr);
+  }
+
+  const days = [];
+  for (let d = 1; d <= daysInMonth; d += 1) {
+    const date = new Date(year, month, d);
+    const key = toLocalDateKey(date);
+    const stats = dayMap.get(key) || { trades: 0, profitUsdt: 0, estInrProfit: 0, buyInr: 0 };
+    days.push({
+      dayNumber: d,
+      key,
+      date,
+      isToday: key === todayKey,
+      ...stats,
+    });
+  }
+
+  return {
+    year,
+    month,
+    monthLabel: firstDay.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }),
+    leadingEmpty,
+    days,
+  };
+}

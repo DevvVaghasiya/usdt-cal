@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Edit3, Plus, Trash2, X } from 'lucide-react';
+import { Edit3, Plus, Search, Trash2, X } from 'lucide-react';
 import { calculateTradeMetrics } from '../../shared/calc';
 import { apiRequest, formatDateTime, formatNumber, formatUsdt } from '../utils/api';
 
@@ -8,6 +8,7 @@ export default function PnlPage() {
   const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
 
   const [editingEntry, setEditingEntry] = useState(null);
   const [editForm, setEditForm] = useState({
@@ -15,6 +16,9 @@ export default function PnlPage() {
     buyRate: '',
     sellInr: '',
     sellRate: '',
+    buyerName: '',
+    sellerName: '',
+    paymentType: 'UPI',
     notes: '',
   });
   const [editSynced, setEditSynced] = useState(false);
@@ -40,8 +44,18 @@ export default function PnlPage() {
     loadEntries();
   }, []);
 
+  const filteredEntries = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return entries;
+    return entries.filter(
+      (item) =>
+        (item.buyerName || '').toLowerCase().includes(q) ||
+        (item.sellerName || '').toLowerCase().includes(q)
+    );
+  }, [entries, searchQuery]);
+
   const summary = useMemo(() => {
-    return entries.reduce(
+    return filteredEntries.reduce(
       (acc, item) => {
         acc.totalEntries += 1;
         acc.totalBuyInr += item.buyInr;
@@ -50,7 +64,7 @@ export default function PnlPage() {
       },
       { totalEntries: 0, totalBuyInr: 0, totalProfit: 0 }
     );
-  }, [entries]);
+  }, [filteredEntries]);
 
   const editPreview = useMemo(
     () =>
@@ -70,6 +84,9 @@ export default function PnlPage() {
       buyRate: String(entry.buyRate),
       sellInr: String(entry.sellInr),
       sellRate: String(entry.sellRate),
+      buyerName: entry.buyerName || '',
+      sellerName: entry.sellerName || '',
+      paymentType: entry.paymentType || '',
       notes: entry.notes || '',
     });
     setEditSynced(entry.buyInr === entry.sellInr);
@@ -98,6 +115,9 @@ export default function PnlPage() {
           buyRate: editPreview.buyRate,
           sellInr: editPreview.sellInr,
           sellRate: editPreview.sellRate,
+          buyerName: editForm.buyerName,
+          sellerName: editForm.sellerName,
+          paymentType: editForm.paymentType,
           notes: editForm.notes,
         }),
       });
@@ -159,6 +179,35 @@ export default function PnlPage() {
 
       {error && <div className="alert-error mb-16">{error}</div>}
 
+      <div className="pnl-toolbar">
+        <div className="pnl-search-wrap">
+          <Search size={16} className="input-icon" />
+          <input
+            type="text"
+            className="has-icon pnl-search-input"
+            placeholder="Search deal by buyer or seller name..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            aria-label="Search deals by buyer or seller name"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              className="pnl-search-clear"
+              onClick={() => setSearchQuery('')}
+              aria-label="Clear search"
+            >
+              <X size={15} />
+            </button>
+          )}
+        </div>
+        {searchQuery.trim() && (
+          <span className="pnl-search-count">
+            Showing {filteredEntries.length} of {entries.length} deals
+          </span>
+        )}
+      </div>
+
       <div className="table-card desktop-only">
         {loading ? (
           <div className="empty-state">Loading your PnL entries...</div>
@@ -169,12 +218,22 @@ export default function PnlPage() {
               Go to Calculator
             </Link>
           </div>
+        ) : filteredEntries.length === 0 ? (
+          <div className="empty-state">
+            <p>No deals found matching &ldquo;{searchQuery.trim()}&rdquo;.</p>
+            <button type="button" className="btn-ghost" onClick={() => setSearchQuery('')}>
+              Clear search
+            </button>
+          </div>
         ) : (
           <div className="table-scroll">
             <table className="pnl-table">
               <thead>
                 <tr>
                   <th>Date</th>
+                  <th>Buyer</th>
+                  <th>Seller</th>
+                  <th>Payment</th>
                   <th className="num">Buy INR</th>
                   <th className="num">Buy Rate</th>
                   <th className="num">Buy USDT</th>
@@ -187,9 +246,20 @@ export default function PnlPage() {
                 </tr>
               </thead>
               <tbody>
-                {entries.map((entry) => (
+                {filteredEntries.map((entry) => (
                   <tr key={entry.id}>
                     <td className="date-cell">{formatDateTime(entry.createdAt)}</td>
+                    <td className="party-cell">{entry.buyerName || '—'}</td>
+                    <td className="party-cell">{entry.sellerName || '—'}</td>
+                    <td>
+                      {entry.paymentType ? (
+                        <span className={`payment-badge ${entry.paymentType.toLowerCase()}`}>
+                          {entry.paymentType}
+                        </span>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
                     <td className="num mono">₹{formatNumber(entry.buyInr, 2)}</td>
                     <td className="num mono">₹{formatNumber(entry.buyRate, 2)}</td>
                     <td className="num mono">{formatUsdt(entry.buyUsdt)}</td>
@@ -266,21 +336,48 @@ export default function PnlPage() {
               </Link>
             </div>
           </div>
+        ) : filteredEntries.length === 0 ? (
+          <div className="table-card">
+            <div className="empty-state">
+              <p>No deals found matching &ldquo;{searchQuery.trim()}&rdquo;.</p>
+              <button type="button" className="btn-ghost" onClick={() => setSearchQuery('')}>
+                Clear search
+              </button>
+            </div>
+          </div>
         ) : (
           <div className="mobile-cards">
-            {entries.map((entry) => (
+            {filteredEntries.map((entry) => (
               <div key={entry.id} className="mobile-trade-card">
                 <div className="mobile-card-top">
                   <span className="date-cell">{formatDateTime(entry.createdAt)}</span>
-                  <span
-                    className={`mobile-profit-pill mono ${
-                      entry.profit >= 0 ? 'pos' : 'neg'
-                    }`}
-                  >
-                    {entry.profit >= 0 ? '+' : ''}
-                    {formatUsdt(entry.profit)} USDT
-                  </span>
+                  <div className="mobile-card-badges">
+                    {entry.paymentType && (
+                      <span className={`payment-badge ${entry.paymentType.toLowerCase()}`}>
+                        {entry.paymentType}
+                      </span>
+                    )}
+                    <span
+                      className={`mobile-profit-pill mono ${
+                        entry.profit >= 0 ? 'pos' : 'neg'
+                      }`}
+                    >
+                      {entry.profit >= 0 ? '+' : ''}
+                      {formatUsdt(entry.profit)} USDT
+                    </span>
+                  </div>
                 </div>
+
+                {(entry.buyerName || entry.sellerName) && (
+                  <div className="mobile-parties">
+                    <span>
+                      Buyer: <strong>{entry.buyerName || '—'}</strong>
+                    </span>
+                    <span>
+                      Seller: <strong>{entry.sellerName || '—'}</strong>
+                    </span>
+                  </div>
+                )}
 
                 <div className="mobile-card-grid">
                   <div className="mobile-metric">
@@ -430,18 +527,63 @@ export default function PnlPage() {
                 </label>
               </div>
 
-              <label className="field">
-                <span>Notes</span>
-                <input
-                  type="text"
-                  value={editForm.notes}
-                  onChange={(e) =>
-                    setEditForm((prev) => ({ ...prev, notes: e.target.value }))
-                  }
-                  placeholder="Optional note"
-                  maxLength={500}
-                />
-              </label>
+              <div className="modal-grid">
+                <label className="field">
+                  <span>Buyer Name</span>
+                  <input
+                    type="text"
+                    value={editForm.buyerName}
+                    onChange={(e) =>
+                      setEditForm((prev) => ({ ...prev, buyerName: e.target.value }))
+                    }
+                    placeholder="Enter buyer name"
+                    maxLength={120}
+                  />
+                </label>
+
+                <label className="field">
+                  <span>Seller Name</span>
+                  <input
+                    type="text"
+                    value={editForm.sellerName}
+                    onChange={(e) =>
+                      setEditForm((prev) => ({ ...prev, sellerName: e.target.value }))
+                    }
+                    placeholder="Enter seller name"
+                    maxLength={120}
+                  />
+                </label>
+              </div>
+
+              <div className="modal-grid">
+                <label className="field">
+                  <span>Payment Type</span>
+                  <select
+                    className="select-input"
+                    value={editForm.paymentType}
+                    onChange={(e) =>
+                      setEditForm((prev) => ({ ...prev, paymentType: e.target.value }))
+                    }
+                  >
+                    <option value="">Not set</option>
+                    <option value="UPI">UPI</option>
+                    <option value="CDM">CDM</option>
+                  </select>
+                </label>
+
+                <label className="field">
+                  <span>Notes</span>
+                  <input
+                    type="text"
+                    value={editForm.notes}
+                    onChange={(e) =>
+                      setEditForm((prev) => ({ ...prev, notes: e.target.value }))
+                    }
+                    placeholder="Optional note"
+                    maxLength={500}
+                  />
+                </label>
+              </div>
 
               <div className="modal-preview">
                 <div>

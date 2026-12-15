@@ -7,6 +7,14 @@ const router = Router();
 
 router.use(requireAuth);
 
+const ENTRY_COLUMNS =
+  'id, user_id, buy_inr, buy_rate, buy_usdt, sell_inr, sell_rate, sell_usdt, profit, buyer_name, seller_name, payment_type, notes, created_at, updated_at';
+
+function normalizePaymentType(val) {
+  const upper = String(val || '').trim().toUpperCase();
+  return upper === 'UPI' || upper === 'CDM' ? upper : '';
+}
+
 function formatEntryRow(row) {
   return {
     id: row.id,
@@ -18,6 +26,9 @@ function formatEntryRow(row) {
     sellRate: Number(row.sell_rate),
     sellUsdt: Number(row.sell_usdt),
     profit: Number(row.profit),
+    buyerName: row.buyer_name || '',
+    sellerName: row.seller_name || '',
+    paymentType: row.payment_type || '',
     notes: row.notes || '',
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -27,7 +38,7 @@ function formatEntryRow(row) {
 router.get('/', async (req, res) => {
   try {
     const { rows } = await pool.query(
-      `SELECT id, user_id, buy_inr, buy_rate, buy_usdt, sell_inr, sell_rate, sell_usdt, profit, notes, created_at, updated_at
+      `SELECT ${ENTRY_COLUMNS}
        FROM pnl_entries
        WHERE user_id = $1
        ORDER BY created_at DESC, id DESC`,
@@ -53,12 +64,15 @@ router.post('/', async (req, res) => {
       return res.status(400).json({ error: 'All INR and Rate fields must be positive numbers.' });
     }
 
+    const buyerName = String(req.body?.buyerName || '').trim().slice(0, 120);
+    const sellerName = String(req.body?.sellerName || '').trim().slice(0, 120);
+    const paymentType = normalizePaymentType(req.body?.paymentType);
     const notes = String(req.body?.notes || '').trim().slice(0, 500);
 
     const { rows } = await pool.query(
-      `INSERT INTO pnl_entries (user_id, buy_inr, buy_rate, buy_usdt, sell_inr, sell_rate, sell_usdt, profit, notes)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-       RETURNING id, user_id, buy_inr, buy_rate, buy_usdt, sell_inr, sell_rate, sell_usdt, profit, notes, created_at, updated_at`,
+      `INSERT INTO pnl_entries (user_id, buy_inr, buy_rate, buy_usdt, sell_inr, sell_rate, sell_usdt, profit, buyer_name, seller_name, payment_type, notes)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+       RETURNING ${ENTRY_COLUMNS}`,
       [
         req.user.id,
         metrics.buyInr,
@@ -68,6 +82,9 @@ router.post('/', async (req, res) => {
         metrics.sellRate,
         metrics.sellUsdt,
         metrics.profit,
+        buyerName,
+        sellerName,
+        paymentType,
         notes,
       ]
     );
@@ -97,6 +114,9 @@ router.put('/:id', async (req, res) => {
       return res.status(400).json({ error: 'All INR and Rate fields must be positive numbers.' });
     }
 
+    const buyerName = String(req.body?.buyerName || '').trim().slice(0, 120);
+    const sellerName = String(req.body?.sellerName || '').trim().slice(0, 120);
+    const paymentType = normalizePaymentType(req.body?.paymentType);
     const notes = String(req.body?.notes || '').trim().slice(0, 500);
 
     const { rows } = await pool.query(
@@ -108,10 +128,13 @@ router.put('/:id', async (req, res) => {
            sell_rate = $5,
            sell_usdt = $6,
            profit = $7,
-           notes = $8,
+           buyer_name = $8,
+           seller_name = $9,
+           payment_type = $10,
+           notes = $11,
            updated_at = NOW()
-       WHERE id = $9 AND user_id = $10
-       RETURNING id, user_id, buy_inr, buy_rate, buy_usdt, sell_inr, sell_rate, sell_usdt, profit, notes, created_at, updated_at`,
+       WHERE id = $12 AND user_id = $13
+       RETURNING ${ENTRY_COLUMNS}`,
       [
         metrics.buyInr,
         metrics.buyRate,
@@ -120,6 +143,9 @@ router.put('/:id', async (req, res) => {
         metrics.sellRate,
         metrics.sellUsdt,
         metrics.profit,
+        buyerName,
+        sellerName,
+        paymentType,
         notes,
         entryId,
         req.user.id,

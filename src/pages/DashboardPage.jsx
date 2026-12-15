@@ -17,9 +17,12 @@ import { apiRequest, formatDateTime, formatNumber, formatUsdt } from '../utils/a
 export default function DashboardPage() {
   const [buyInr, setBuyInr] = useState('');
   const [buyRate, setBuyRate] = useState('');
+  const [buyerName, setBuyerName] = useState('');
   const [sellInr, setSellInr] = useState('');
   const [sellRate, setSellRate] = useState('');
+  const [sellerName, setSellerName] = useState('');
   const [sellSynced, setSellSynced] = useState(true);
+  const [paymentType, setPaymentType] = useState('UPI');
   const [notes, setNotes] = useState('');
 
   const [saving, setSaving] = useState(false);
@@ -64,9 +67,12 @@ export default function DashboardPage() {
   function handleReset() {
     setBuyInr('');
     setBuyRate('');
+    setBuyerName('');
     setSellInr('');
     setSellRate('');
+    setSellerName('');
     setSellSynced(true);
+    setPaymentType('UPI');
     setNotes('');
     setError('');
     setSavedNotice(null);
@@ -91,6 +97,9 @@ export default function DashboardPage() {
           buyRate: metrics.buyRate,
           sellInr: metrics.sellInr,
           sellRate: metrics.sellRate,
+          buyerName,
+          sellerName,
+          paymentType,
           notes,
         }),
       });
@@ -98,9 +107,12 @@ export default function DashboardPage() {
       setRecentEntries((prev) => [data.entry, ...prev].slice(0, 5));
       setBuyInr('');
       setBuyRate('');
+      setBuyerName('');
       setSellInr('');
       setSellRate('');
+      setSellerName('');
       setSellSynced(true);
+      setPaymentType('UPI');
       setNotes('');
     } catch (err) {
       setError(err.message);
@@ -154,6 +166,12 @@ export default function DashboardPage() {
             inr={buyInr}
             rate={buyRate}
             usdt={buyUsdt}
+            partyName={buyerName}
+            onPartyNameChange={(val) => {
+              setBuyerName(val);
+              setSavedNotice(null);
+              setError('');
+            }}
             onInrChange={handleBuyInrChange}
             onRateChange={(val) => {
               setBuyRate(val);
@@ -172,6 +190,12 @@ export default function DashboardPage() {
             inr={sellInr}
             rate={sellRate}
             usdt={sellUsdt}
+            partyName={sellerName}
+            onPartyNameChange={(val) => {
+              setSellerName(val);
+              setSavedNotice(null);
+              setError('');
+            }}
             onInrChange={handleSellInrChange}
             onRateChange={(val) => {
               setSellRate(val);
@@ -233,6 +257,20 @@ export default function DashboardPage() {
           </div>
 
           <div className="profit-actions">
+            <label className="field payment-field">
+              <span>Payment Type</span>
+              <select
+                className="select-input"
+                value={paymentType}
+                onChange={(e) => {
+                  setPaymentType(e.target.value);
+                  setSavedNotice(null);
+                }}
+              >
+                <option value="UPI">UPI</option>
+                <option value="CDM">CDM</option>
+              </select>
+            </label>
             <input
               type="text"
               className="notes-input"
@@ -291,6 +329,9 @@ export default function DashboardPage() {
                 <thead>
                   <tr>
                     <th>Date</th>
+                    <th>Buyer</th>
+                    <th>Seller</th>
+                    <th>Payment</th>
                     <th className="num">Buy INR</th>
                     <th className="num">Buy Rate</th>
                     <th className="num">Buy USDT</th>
@@ -303,6 +344,17 @@ export default function DashboardPage() {
                   {recentEntries.map((entry) => (
                     <tr key={entry.id}>
                       <td className="date-cell">{formatDateTime(entry.createdAt)}</td>
+                      <td className="party-cell">{entry.buyerName || '—'}</td>
+                      <td className="party-cell">{entry.sellerName || '—'}</td>
+                      <td>
+                        {entry.paymentType ? (
+                          <span className={`payment-badge ${entry.paymentType.toLowerCase()}`}>
+                            {entry.paymentType}
+                          </span>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
                       <td className="num mono">₹{formatNumber(entry.buyInr, 2)}</td>
                       <td className="num mono">₹{formatNumber(entry.buyRate, 2)}</td>
                       <td className="num mono">{formatUsdt(entry.buyUsdt)}</td>
@@ -328,15 +380,32 @@ export default function DashboardPage() {
               <div key={entry.id} className="mobile-trade-card">
                 <div className="mobile-card-top">
                   <span className="date-cell">{formatDateTime(entry.createdAt)}</span>
-                  <span
-                    className={`mobile-profit-pill mono ${
-                      entry.profit >= 0 ? 'pos' : 'neg'
-                    }`}
-                  >
-                    {entry.profit >= 0 ? '+' : ''}
-                    {formatUsdt(entry.profit)} USDT
-                  </span>
+                  <div className="mobile-card-badges">
+                    {entry.paymentType && (
+                      <span className={`payment-badge ${entry.paymentType.toLowerCase()}`}>
+                        {entry.paymentType}
+                      </span>
+                    )}
+                    <span
+                      className={`mobile-profit-pill mono ${
+                        entry.profit >= 0 ? 'pos' : 'neg'
+                      }`}
+                    >
+                      {entry.profit >= 0 ? '+' : ''}
+                      {formatUsdt(entry.profit)} USDT
+                    </span>
+                  </div>
                 </div>
+                {(entry.buyerName || entry.sellerName) && (
+                  <div className="mobile-parties">
+                    <span>
+                      Buyer: <strong>{entry.buyerName || '—'}</strong>
+                    </span>
+                    <span>
+                      Seller: <strong>{entry.sellerName || '—'}</strong>
+                    </span>
+                  </div>
+                )}
                 <div className="mobile-card-grid">
                   <div className="mobile-metric">
                     <span className="mobile-metric-label">Buy</span>

@@ -65,10 +65,20 @@ export async function initDatabase() {
       sell_rate NUMERIC(18, 4) NOT NULL,
       sell_usdt NUMERIC(18, 6) NOT NULL,
       profit NUMERIC(18, 6) NOT NULL,
+      buyer_name VARCHAR(255) NOT NULL DEFAULT '',
+      seller_name VARCHAR(255) NOT NULL DEFAULT '',
+      payment_type VARCHAR(16) NOT NULL DEFAULT '',
       notes TEXT NOT NULL DEFAULT '',
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+  `);
+
+  await pool.query(`
+    ALTER TABLE pnl_entries
+    ADD COLUMN IF NOT EXISTS buyer_name VARCHAR(255) NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS seller_name VARCHAR(255) NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS payment_type VARCHAR(16) NOT NULL DEFAULT '';
   `);
 
   await pool.query(`

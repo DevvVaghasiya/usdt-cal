@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowDownLeft, ArrowUpRight, Link2 } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Link2, User } from 'lucide-react';
 import { formatNumber, formatUsdt } from '../utils/api';
 
 const INR_PRESETS = [5000, 10000, 25000, 50000, 100000];
@@ -12,6 +12,8 @@ export default function TradeLegCard({
   inr,
   rate,
   usdt,
+  partyName = '',
+  onPartyNameChange,
   onInrChange,
   onRateChange,
   inrPlaceholder = '10000',
@@ -87,6 +89,23 @@ export default function TradeLegCard({
           </div>
         </label>
       </div>
+
+      {onPartyNameChange && (
+        <label className="field party-field">
+          <span>{isBuy ? 'Buyer Name' : 'Seller Name'}</span>
+          <div className="input-wrap">
+            <User size={15} className="input-icon" />
+            <input
+              type="text"
+              placeholder={isBuy ? 'Enter buyer name' : 'Enter seller name'}
+              value={partyName}
+              onChange={(e) => onPartyNameChange(e.target.value)}
+              maxLength={120}
+              className="has-icon party-input"
+            />
+          </div>
+        </label>
+      )}
 
       {isBuy && (
         <div className="preset-row" aria-label="Quick INR amounts">
